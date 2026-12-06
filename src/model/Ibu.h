@@ -1,6 +1,7 @@
 /*======================================================================================================================
  * model/Ibu.h is part of Brewtarget, and is copyright the following authors 2026:
  *   • Matt Young <mfsy@yahoo.com>
+ *   • Rodrigo F A <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -29,8 +30,8 @@ namespace Ibu {
    /**
     * \brief The formula used to get IBUs.
     *
-    *        Tinseth, Rager, Noonan, Garetz and Daniels are long-established formulae.  mIBU and SMPH are more recent
-    *        refinements.
+    *        Tinseth, Rager, Noonan, Garetz, Daniels, Mosher and Burch are long-established formulae.  mIBU and SMPH are
+    *        more recent refinements.
     *
     *        The Tinseth, Rager and Garetz methods are explained and discussed at http://www.realbeer.com/hops/FAQ.html
     *        Garetz and Daniels (along with Tinseth, Rager, Noonan and Mosher) are summarised in Michael L. Hall, "What's
@@ -55,6 +56,8 @@ namespace Ibu {
       Daniels,
       mIbu   ,
       Smph   ,
+      Mosher ,
+      Burch  ,
    };
    // Note that we can't use the Q_ENUM macro here to allow storing the above enum class in a QVariant, because Q_ENUM
    // is designed to be used inside a class that derives from QObject.
@@ -67,16 +70,19 @@ namespace Ibu {
     *          - \c nonIaa_ibus: "auxiliary bittering compounds" (oxidized alpha and beta acids, and polyphenols), which
     *            dissolve quickly rather than needing isomerization.  Only SMPH models these separately -- other
     *            formulae fold them into their utilization curves, and give 0 for this.
+    *          - \c dryHop_ibus: bitterness from dry hopping during fermentation or packaging.  Only Burch models this.
     */
    struct Breakdown {
       double boil_ibus     = 0.0;
       double postBoil_ibus = 0.0;
       double nonIaa_ibus   = 0.0;
-      double total() const { return this->boil_ibus + this->postBoil_ibus + this->nonIaa_ibus; }
+      double dryHop_ibus   = 0.0;
+      double total() const { return this->boil_ibus + this->postBoil_ibus + this->nonIaa_ibus + this->dryHop_ibus; }
       Breakdown & operator*=(double const factor) {
          this->boil_ibus     *= factor;
          this->postBoil_ibus *= factor;
          this->nonIaa_ibus   *= factor;
+         this->dryHop_ibus   *= factor;
          return *this;
       }
    };

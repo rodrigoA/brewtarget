@@ -9,6 +9,7 @@
  *   • Matt Young <mfsy@yahoo.com>
  *   • Mik Firestone <mikfire@gmail.com>
  *   • Philip Greggory Lee <rocketman768@gmail.com>
+ *   • Rodrigo F A <rodrigoandriollo@gmail.com>
  *   • Théophane Martin <theophane.m@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
@@ -1866,6 +1867,14 @@ public:
          if (hopAddition.isFirstWort(boil.get())) {
             ibus *= context.fwhAdjust;
          }
+      } else if ((hopAddition.stage() == RecipeAddition::Stage::Fermentation ||
+                  hopAddition.stage() == RecipeAddition::Stage::Packaging) &&
+                 IbuMethods::formula == Ibu::Formula::Burch) {
+         // Burch gives dry hops 5% utilization.  Both fermentation and packaging additions are dry hops
+         // (RecipeAdditionHop::use()).  Other formulae do not count them.  A whirlpool or hop stand is a post-boil
+         // addition, handled above, and stays at 0 for Burch.
+         parms.dryHop = true;
+         ibus = IbuMethods::getIbuBreakdown(parms);
       } else if (hopAddition.stage() == RecipeAddition::Stage::Mash && context.mashHopAdjust > 0.0) {
          ibus = IbuMethods::getIbuBreakdown(parms);
          ibus *= context.mashHopAdjust;
@@ -1878,7 +1887,7 @@ public:
 
       qDebug() <<
          Q_FUNC_INFO << "IBUs:" << ibus.boil_ibus << "(boil) +" << ibus.postBoil_ibus << "(post-boil) +" <<
-         ibus.nonIaa_ibus << "(non-IAA)";
+         ibus.nonIaa_ibus << "(non-IAA) +" << ibus.dryHop_ibus << "(dry hop)";
       return ibus;
    }
 

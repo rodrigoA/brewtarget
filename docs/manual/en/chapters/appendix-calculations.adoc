@@ -176,16 +176,25 @@ cools or during a whirlpool or hop stand.
 and allows for: how much alpha acid can dissolve in the wort; the age of the hops; the pH of the wort; and the
 bitterness lost during fermentation, which depends on the yeast's flocculation, the clarity of the wort and what
 happens to the krausen.
+
+|Mosher
+|Separate utilisation tables for whole hops and pellets, based on boil time and wort gravity.  Plugs use the
+whole-hop table without an extra adjustment.
+
+|Burch
+|Utilisation bands based on boil time, with no gravity correction.  Dry hops use 5% utilisation before hop form and
+equipment adjustments.
 |===
 
 For all of the formulas:
 
 * The concentration is the weight of alpha acids in the hops, divided by the recipe's batch size.
-* The time is the time in the boil proper, not counting any post-boil steps (see *Boil Profiles* in Chapter 5).  For
-  mIBU and SMPH, hops added after the boil are counted separately, from how hot the wort is and for how long.
+* The time is the time in the boil proper, not counting any post-boil steps (see *Boil Profiles* in Chapter 5).  Only
+  mIBU and SMPH count bitterness from hops added to hot wort after the boil, based on how hot it is and for how long.
 * For formulas that don't have their own allowance for hop form, pellets get 10% more bitterness and plugs 2% more.
 * First wort hops and mash hops are counted as if boiled for the whole boil, then multiplied by the percentages on the
-  *Formulas* tab of the options.  Dry hops give no bitterness.
+  *Formulas* tab of the options.
+* Only Burch counts bitterness from dry hops added during fermentation or packaging.
 * The total is multiplied by the equipment's *Hop % Utilization*, which you can use to fine-tune the results for your
   own brewery.
 * Pre-hopped extracts add their own bitterness, worked out from their *Bitterness (IBU*gal/lb)* figure.

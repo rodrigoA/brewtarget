@@ -3762,7 +3762,7 @@ Klik på &apos;OK&apos; for at afslutte %2, så du kan opgradere til en nyere ve
     </message>
     <message>
         <source>&lt;em&gt;If it&apos;s Brewtarget, we can fix it...&lt;/em&gt;</source>
-        <translation type="unfinished">&lt;em&gt;Hvis det er Brewtarget, kan vi rette det...&lt;/em&gt;</translation>
+        <translation type="obsolete">&lt;em&gt;Hvis det er Brewtarget, kan vi rette det...&lt;/em&gt;</translation>
     </message>
 </context>
 <context>
@@ -7447,6 +7447,10 @@ Logfil indeholder evt. flere detaljer.</translation>
         <source>Heat Capacity BTUs per ...</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Burch&apos;s approximation</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Recipe</name>
@@ -8137,6 +8141,10 @@ Allow for losing about %1 between the fermenter and packaging (what is left in t
             <numerusform>Bruges i %n opskrift</numerusform>
             <numerusform>Bruges i %n opskrifter</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Treat Mash and Sparge Water Separately</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -9223,6 +9231,10 @@ Allow for losing about %1 between the fermenter and packaging (what is left in t
     <message>
         <source>Predicted mash pH is %1.</source>
         <translation type="unfinished">Forventet pH i mæsken er %1.</translation>
+    </message>
+    <message>
+        <source>Change how water agents are added</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -15291,7 +15303,7 @@ faner</translation>
   &lt;a href=&quot;https://github.com/Brewtarget/brewtarget/wiki/Translations&quot;&gt;
   provide a translation&lt;/a&gt; so that your friends can use Brewtarget!
 &lt;/qt&gt;</source>
-        <translation type="vanished">&lt;qt&gt;
+        <translation>&lt;qt&gt;
    &lt;b&gt;Kendskab til et andet sprog?&lt;/b&gt;
    &lt;br&gt;&lt;br&gt;
    Eller har du lyst til at forbedre en oversættelse? Hjælp os og
@@ -15342,22 +15354,6 @@ faner</translation>
     <message>
         <source>How many times %1 needs to be run to trigger another backup: 1 means always backup</source>
         <translation>Hvor man gange %1 skal anvendes for at starte en ny sikkerhedskopiering: 1 betyder altid sikkerhedskopiering</translation>
-    </message>
-    <message>
-        <source>&lt;qt&gt;
-   &lt;b&gt;Know another language?&lt;/b&gt;
-   &lt;br&gt;&lt;br&gt;
-   Or, would you like to improve a translation? Help us out and
-  &lt;a href=&quot;https://github.com/Brewtarget/brewtarget/wiki/Translations&quot;&gt;
-  provide a translation&lt;/a&gt; so that your friends can use Brewtarget!
-&lt;/qt&gt;</source>
-        <translation type="unfinished">&lt;qt&gt;
-   &lt;b&gt;Kan du et andet sprog?&lt;/b&gt;
-   &lt;br&gt;&lt;br&gt;
-   Eller vil du forbedre en oversættelse? Hjælp os og
-  &lt;a href=&quot;https://github.com/Brewtarget/brewtarget/wiki/Translations&quot;&gt;
-  lav en oversættelse&lt;/a&gt;, så dine venner kan bruge Brewtarget!
-&lt;/qt&gt;</translation>
     </message>
     <message>
         <source>Default Values</source>
@@ -15424,7 +15420,9 @@ faner</translation>
  • Daniels: from Ray Daniels&apos; &quot;Designing Great Beers&quot;.  Separate figures for pellets and whole hops.
  • mIBU: John-Paul Hosom&apos;s extension of Tinseth, adding bitterness from hops in hot wort after flameout.
  • SMPH: Hosom&apos;s detailed model, which also allows for oxidized alpha acids, polyphenols, hopping rate, wort pH and yeast flocculation.
-Only mIBU and SMPH give IBUs for hops added after flameout (eg whirlpool), using the post-boil steps of the boil profile.  For formulas other than Garetz, Daniels and SMPH, pellets are assumed to give 10% more IBUs than whole hops (plugs 2%).</source>
+ • Mosher: separate utilization tables for whole hops and pellets, based on boil time and wort gravity.
+ • Burch: utilization bands based on boil time, plus 5% utilization for dry hops.
+Only mIBU and SMPH give IBUs for whirlpool and hop-stand additions, using the post-boil steps of the boil profile.  For formulas other than Garetz, Daniels, SMPH and Mosher, pellets are assumed to give 10% more IBUs than whole hops (plugs 2%).</source>
         <translation type="unfinished">Hvordan bitterhed (IBU) skønnes ud fra opskriftens humletilsætninger.
  • Tinseth: den mest udbredte formel.  Tager højde for kogetid og urtens massefylde.
  • Rager: ældre; giver generelt højere IBU end Tinseth.
@@ -15433,7 +15431,9 @@ Only mIBU and SMPH give IBUs for hops added after flameout (eg whirlpool), using
  • Daniels: fra Ray Daniels&apos; &quot;Designing Great Beers&quot;.  Separate tal for piller og hel humle.
  • mIBU: John-Paul Hosoms udvidelse af Tinseth, som tilføjer bitterhed fra humle i varm urt efter slukning af varmen.
  • SMPH: Hosoms detaljerede model, som også tager højde for oxiderede alfasyrer, polyphenoler, humlemængde, urtens pH og gærens flokkulering.
-Kun mIBU og SMPH giver IBU for humle tilsat efter slukning af varmen (fx whirlpool) ved hjælp af kogeprofilens efterkogningstrin.  For andre formler end Garetz, Daniels og SMPH antages piller at give 10% mere IBU end hel humle (propper 2%).</translation>
+ • Mosher: Separate udnyttelsestabeller for hel humle og pellets, baseret på kogetid og urtens massefylde.
+ • Burch: Udnyttelse efter kogetidsintervaller og 5% udnyttelse ved tørhumling.
+Kun mIBU og SMPH beregner IBU for tilsætninger ved whirlpool og hop stand ud fra kogeprofilens trin efter kogningen.  For andre formler end Garetz, Daniels, SMPH og Mosher antages pellets at give 10% mere IBU end hel humle (propper 2%).</translation>
     </message>
     <message>
         <source>IBUs from hops added to the mash, as a percentage of what the same hops would give if they were added at the start of the boil and boiled for its full length.  Mash hops contribute little or no bitterness, because alpha acids isomerize very slowly at mash temperatures and much of the hop material stays behind with the grain.  The default is 0%, ie mash hops are assumed to give no IBUs.  This applies whichever IBU formula is selected.</source>
@@ -15869,6 +15869,18 @@ Kun mIBU og SMPH giver IBU for humle tilsat efter slukning af varmen (fx whirlpo
     <message>
         <source>Things to check after the last Auto-Adjust, eg ions that couldn&apos;t be brought close to the target, and why</source>
         <translation type="unfinished">Ting, der bør kontrolleres efter seneste Autojuster, fx ioner, der ikke kunne bringes tæt på målet, og hvorfor</translation>
+    </message>
+    <message>
+        <source>How you add salts and acid to your brewing water.  If you treat all the water (mash and sparge) together at the start of the brew, each water agent goes into all of it.  If you treat the mash and sparge water separately, each water agent goes where its addition says: Mash with no step (or a step that isn&apos;t a sparge step) is the mash water, Mash with a sparge step is the sparge water, and Boil is the kettle.  The final water profile is the same either way, but only what&apos;s in the mash water affects the mash pH.  When treating the water separately, Auto-Adjust splits each salt between the mash and sparge water according to how much of each there is.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Treat all water together at start of brew</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Treat mash and sparge water separately</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

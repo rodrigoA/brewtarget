@@ -190,19 +190,27 @@ l'ébullition, par exemple pendant qu'il refroidit, ou pendant un whirlpool ou u
 iso-alpha, et qui tient compte de la quantité d'acides alpha qui peut se dissoudre dans le moût, de l'âge des houblons,
 du pH du moût, et de l'amertume perdue pendant la fermentation, qui dépend de la floculation de la levure, de la
 limpidité du moût et de ce que devient le krausen.
+
+|Mosher
+|Tables distinctes pour les cônes et les pellets, en fonction de la durée d'ébullition et de la densité du moût.
+Les plugs utilisent la table des cônes sans correction supplémentaire.
+
+|Burch
+|Taux d'utilisation par plages de durée d'ébullition, sans correction de densité.  Pour le houblonnage à cru, le
+taux d'utilisation est de 5 % avant les corrections liées au format du houblon et à l'équipement.
 |===
 
 Pour toutes les formules :
 
 * La concentration est le poids d'acides alpha contenus dans les houblons, divisé par le volume du brassin de la recette.
 * La durée est la durée de l'ébullition proprement dite, sans compter les étapes post-ébullition (voir *Profils
-  d'ébullition* au chapitre 5).  Pour mIBU et SMPH, les houblons ajoutés après l'ébullition sont comptés à part, en
-  fonction de la température du moût et de la durée.
+  d'ébullition* au chapitre 5).  Seules les formules mIBU et SMPH comptent l'amertume des houblons ajoutés dans le
+  moût chaud après l'ébullition, en fonction de la température du moût et de la durée.
 * Pour les formules qui ne tiennent pas compte elles-mêmes du format du houblon, les pellets reçoivent 10 %
   d'amertume en plus et les plugs 2 %.
 * Les houblons de premier moût et les houblons à l'empâtage sont comptés comme s'ils bouillaient pendant toute
-  l'ébullition, puis multipliés par les pourcentages de l'onglet *Formules* des options.  Le houblonnage à cru n'apporte
-  aucune amertume.
+  l'ébullition, puis multipliés par les pourcentages de l'onglet *Formules* des options.
+* Seule la formule de Burch tient compte de l'amertume du houblonnage à cru pendant la fermentation ou le conditionnement.
 * Le total est multiplié par le *% d'utilisation du houblon* de l'équipement, qui vous permet d'affiner les résultats
   pour votre propre installation.
 * Les extraits houblonnés apportent leur propre amertume, calculée à partir de leur valeur *Amertume (IBU*gal/lb)*.

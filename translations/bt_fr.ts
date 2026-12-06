@@ -3929,7 +3929,7 @@ Cliquez sur « OK » pour quitter %2 afin de pouvoir passer à une version plus 
     </message>
     <message>
         <source>&lt;em&gt;If it&apos;s Brewtarget, we can fix it...&lt;/em&gt;</source>
-        <translation type="unfinished">&lt;em&gt;Si c&apos;est Brewtarget, on peut le réparer...&lt;/em&gt;</translation>
+        <translation type="obsolete">&lt;em&gt;Si c&apos;est Brewtarget, on peut le réparer...&lt;/em&gt;</translation>
     </message>
     <message>
         <source>Your Data</source>
@@ -7783,6 +7783,10 @@ Le programme va maintenant se fermer.</translation>
         <source>Heat Capacity BTUs per ...</source>
         <translation type="unfinished">Capacité thermique BTU par ...</translation>
     </message>
+    <message>
+        <source>Burch&apos;s approximation</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Recipe</name>
@@ -8450,6 +8454,10 @@ Prévoyez de perdre environ %1 entre le fermenteur et le conditionnement (ce qui
             <numerusform>Utilisé dans %n recette</numerusform>
             <numerusform>Utilisé dans %n recettes</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Treat Mash and Sparge Water Separately</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -9419,6 +9427,10 @@ Prévoyez de perdre environ %1 entre le fermenteur et le conditionnement (ce qui
     <message>
         <source>Predicted mash pH is %1.</source>
         <translation type="unfinished">Le pH d&apos;empâtage prévu est de %1.</translation>
+    </message>
+    <message>
+        <source>Change how water agents are added</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -15664,7 +15676,9 @@ optionnelles</translation>
  • Daniels: from Ray Daniels&apos; &quot;Designing Great Beers&quot;.  Separate figures for pellets and whole hops.
  • mIBU: John-Paul Hosom&apos;s extension of Tinseth, adding bitterness from hops in hot wort after flameout.
  • SMPH: Hosom&apos;s detailed model, which also allows for oxidized alpha acids, polyphenols, hopping rate, wort pH and yeast flocculation.
-Only mIBU and SMPH give IBUs for hops added after flameout (eg whirlpool), using the post-boil steps of the boil profile.  For formulas other than Garetz, Daniels and SMPH, pellets are assumed to give 10% more IBUs than whole hops (plugs 2%).</source>
+ • Mosher: separate utilization tables for whole hops and pellets, based on boil time and wort gravity.
+ • Burch: utilization bands based on boil time, plus 5% utilization for dry hops.
+Only mIBU and SMPH give IBUs for whirlpool and hop-stand additions, using the post-boil steps of the boil profile.  For formulas other than Garetz, Daniels, SMPH and Mosher, pellets are assumed to give 10% more IBUs than whole hops (plugs 2%).</source>
         <translation type="unfinished">Manière dont l&apos;amertume (IBU) est estimée à partir des ajouts de houblon de la recette.
  • Tinseth : la formule la plus utilisée.  Tient compte de la durée d&apos;ébullition et de la densité du moût.
  • Rager : plus ancienne ; donne généralement plus d&apos;IBU que Tinseth.
@@ -15673,7 +15687,9 @@ Only mIBU and SMPH give IBUs for hops added after flameout (eg whirlpool), using
  • Daniels : tirée de « Designing Great Beers » de Ray Daniels.  Valeurs distinctes pour les pellets et les cônes.
  • mIBU : extension de Tinseth par John-Paul Hosom, ajoutant l&apos;amertume des houblons dans le moût chaud après l&apos;extinction du feu.
  • SMPH : modèle détaillé de Hosom, qui tient aussi compte des acides alpha oxydés, des polyphénols, du taux de houblonnage, du pH du moût et de la floculation de la levure.
-Seuls mIBU et SMPH donnent des IBU pour les houblons ajoutés après l&apos;extinction du feu (par ex. whirlpool), en utilisant les étapes post-ébullition du profil d&apos;ébullition.  Pour les formules autres que Garetz, Daniels et SMPH, les pellets sont supposés donner 10% d&apos;IBU de plus que les cônes (plugs 2%).</translation>
+ • Mosher: Tables d’utilisation distinctes pour les cônes et les pellets, selon la durée d’ébullition et la densité du moût.
+ • Burch: Taux d’utilisation par plages de durée d’ébullition, avec 5% d’utilisation pour le houblonnage à cru.
+Seuls mIBU et SMPH calculent les IBU des ajouts au whirlpool ou pendant un hop stand, à partir des étapes post-ébullition du profil.  Pour les formules autres que Garetz, Daniels, SMPH et Mosher, les pellets sont supposés donner 10% d’IBU de plus que les cônes (plugs 2%).</translation>
     </message>
     <message>
         <source>IBUs from hops added to the mash, as a percentage of what the same hops would give if they were added at the start of the boil and boiled for its full length.  Mash hops contribute little or no bitterness, because alpha acids isomerize very slowly at mash temperatures and much of the hop material stays behind with the grain.  The default is 0%, ie mash hops are assumed to give no IBUs.  This applies whichever IBU formula is selected.</source>
@@ -16137,6 +16153,18 @@ Seuls mIBU et SMPH donnent des IBU pour les houblons ajoutés après l&apos;exti
     <message>
         <source>Things to check after the last Auto-Adjust, eg ions that couldn&apos;t be brought close to the target, and why</source>
         <translation type="unfinished">Points à vérifier après le dernier ajustement automatique, par ex. les ions qui n&apos;ont pas pu être rapprochés de leur cible, et pourquoi</translation>
+    </message>
+    <message>
+        <source>How you add salts and acid to your brewing water.  If you treat all the water (mash and sparge) together at the start of the brew, each water agent goes into all of it.  If you treat the mash and sparge water separately, each water agent goes where its addition says: Mash with no step (or a step that isn&apos;t a sparge step) is the mash water, Mash with a sparge step is the sparge water, and Boil is the kettle.  The final water profile is the same either way, but only what&apos;s in the mash water affects the mash pH.  When treating the water separately, Auto-Adjust splits each salt between the mash and sparge water according to how much of each there is.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Treat all water together at start of brew</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Treat mash and sparge water separately</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

@@ -3657,7 +3657,7 @@ Click &apos;OK&apos; to terminate %2 so you can upgrade to a newer version.
     </message>
     <message>
         <source>&lt;em&gt;If it&apos;s Brewtarget, we can fix it...&lt;/em&gt;</source>
-        <translation type="unfinished">&lt;em&gt;只要是 Brewtarget 的问题，我们就能修好……&lt;/em&gt;</translation>
+        <translation type="obsolete">&lt;em&gt;只要是 Brewtarget 的问题，我们就能修好……&lt;/em&gt;</translation>
     </message>
     <message>
         <source>Your Data</source>
@@ -7273,6 +7273,10 @@ Program will now exit.</source>
         <source>Heat Capacity BTUs per ...</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Burch&apos;s approximation</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Recipe</name>
@@ -7933,6 +7937,10 @@ Allow for losing about %1 between the fermenter and packaging (what is left in t
         <translation type="unfinished">
             <numerusform>用于 %n 个配方</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Treat Mash and Sparge Water Separately</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -8762,6 +8770,10 @@ Allow for losing about %1 between the fermenter and packaging (what is left in t
     <message>
         <source>Predicted mash pH is %1.</source>
         <translation type="unfinished">预测糖化 pH 为 %1。</translation>
+    </message>
+    <message>
+        <source>Change how water agents are added</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -14714,7 +14726,9 @@ Tabs</source>
  • Daniels: from Ray Daniels&apos; &quot;Designing Great Beers&quot;.  Separate figures for pellets and whole hops.
  • mIBU: John-Paul Hosom&apos;s extension of Tinseth, adding bitterness from hops in hot wort after flameout.
  • SMPH: Hosom&apos;s detailed model, which also allows for oxidized alpha acids, polyphenols, hopping rate, wort pH and yeast flocculation.
-Only mIBU and SMPH give IBUs for hops added after flameout (eg whirlpool), using the post-boil steps of the boil profile.  For formulas other than Garetz, Daniels and SMPH, pellets are assumed to give 10% more IBUs than whole hops (plugs 2%).</source>
+ • Mosher: separate utilization tables for whole hops and pellets, based on boil time and wort gravity.
+ • Burch: utilization bands based on boil time, plus 5% utilization for dry hops.
+Only mIBU and SMPH give IBUs for whirlpool and hop-stand additions, using the post-boil steps of the boil profile.  For formulas other than Garetz, Daniels, SMPH and Mosher, pellets are assumed to give 10% more IBUs than whole hops (plugs 2%).</source>
         <translation type="unfinished">如何根据配方中的啤酒花添加估算苦度 (IBU)。
  • Tinseth：最常用的公式。考虑煮沸时间和麦汁比重。
  • Rager：较早的公式；通常比 Tinseth 得出更高的 IBU。
@@ -14723,7 +14737,9 @@ Only mIBU and SMPH give IBUs for hops added after flameout (eg whirlpool), using
  • Daniels：出自 Ray Daniels 的《Designing Great Beers》。颗粒和整花分别使用不同数值。
  • mIBU：John-Paul Hosom 对 Tinseth 的扩展，增加了熄火后热麦汁中啤酒花贡献的苦度。
  • SMPH：Hosom 的详细模型，还考虑氧化 α 酸、多酚、投花量、麦汁 pH 和酵母絮凝性。
-只有 mIBU 和 SMPH 会利用煮沸方案中的煮沸后步骤，计算熄火后（例如回旋沉淀时）添加的啤酒花的 IBU。对于 Garetz、Daniels 和 SMPH 以外的公式，假定颗粒比整花多产生 10% 的 IBU（压缩块为 2%）。</translation>
+ • Mosher: 根据煮沸时间和麦汁比重，为整花和颗粒分别查表确定利用率。
+ • Burch: 按煮沸时间区间确定利用率；干投啤酒花的利用率为 5%。
+只有 mIBU 和 SMPH 会根据煮沸方案中的煮沸后步骤，计算回旋沉淀或热浸泡时投花产生的 IBU。除 Garetz、Daniels、SMPH 和 Mosher 外，其他公式假定颗粒比整花多产生 10% 的 IBU（压缩块为 2%）。</translation>
     </message>
     <message>
         <source>IBUs from hops added to the mash, as a percentage of what the same hops would give if they were added at the start of the boil and boiled for its full length.  Mash hops contribute little or no bitterness, because alpha acids isomerize very slowly at mash temperatures and much of the hop material stays behind with the grain.  The default is 0%, ie mash hops are assumed to give no IBUs.  This applies whichever IBU formula is selected.</source>
@@ -15187,6 +15203,18 @@ Only mIBU and SMPH give IBUs for hops added after flameout (eg whirlpool), using
     <message>
         <source>Things to check after the last Auto-Adjust, eg ions that couldn&apos;t be brought close to the target, and why</source>
         <translation type="unfinished">上次“自动调整”后需要检查的事项，例如无法接近目标的离子及其原因</translation>
+    </message>
+    <message>
+        <source>How you add salts and acid to your brewing water.  If you treat all the water (mash and sparge) together at the start of the brew, each water agent goes into all of it.  If you treat the mash and sparge water separately, each water agent goes where its addition says: Mash with no step (or a step that isn&apos;t a sparge step) is the mash water, Mash with a sparge step is the sparge water, and Boil is the kettle.  The final water profile is the same either way, but only what&apos;s in the mash water affects the mash pH.  When treating the water separately, Auto-Adjust splits each salt between the mash and sparge water according to how much of each there is.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Treat all water together at start of brew</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Treat mash and sparge water separately</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

@@ -33,8 +33,9 @@ None of them is "right"; what matters most is to pick one and stick with it, so 
 another and with what came out of the fermenter.
 
 *IBU* is the formula for bitterness.  Click the small round *i* button next to it for a summary of each formula.  If you are not
-sure, Tinseth is the most widely used.  If you add hops after flameout (eg in the whirlpool), only mIBU and SMPH give
-them any bitterness, and they need the post-boil steps of the recipe's boil profile to do so.
+sure, Tinseth is the most widely used.  For hops added to hot wort after flameout (eg in the whirlpool), only mIBU and
+SMPH give them any bitterness, using the post-boil steps of the recipe's boil profile.  Only Burch counts dry-hop
+bitterness.
 
 *Color* is the formula for converting the colour of the grains and other fermentables into the colour of the beer.
 All three start from the same figure (malt colour units, ie the colour of each fermentable times its weight, divided

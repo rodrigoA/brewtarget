@@ -3,6 +3,7 @@
  *   • Mattias Måhl <mattias@kejsarsten.com>
  *   • Matt Young <mfsy@yahoo.com>
  *   • Philip Greggory Lee <rocketman768@gmail.com>
+ *   • Rodrigo F A <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -91,8 +92,8 @@ private slots:
    void testPostBoilRampTime();
 
    /**
-    * \brief Verify the Garetz, Daniels and SMPH IBU formulae, including against John-Paul Hosom's published SMPH
-    *        worked examples.
+    * \brief Verify the Garetz, Daniels, Mosher, Burch and SMPH IBU formulae, including against John-Paul Hosom's
+    *        published SMPH worked examples.
     */
    void testIbuFormulas();
 

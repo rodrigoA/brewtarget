@@ -3,6 +3,7 @@
  *   • Mattias Måhl <mattias@kejsarsten.com>
  *   • Matt Young <mfsy@yahoo.com>
  *   • Philip Greggory Lee <rocketman768@gmail.com>
+ *   • Rodrigo F A <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -1009,7 +1010,75 @@ void RecipeCalcTests::testIbuFormulas() {
    QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), tinsethWhole * 1.02, 0.0001));
 
    //
-   // Part 3: SMPH, against John-Paul Hosom's worked examples in section 4.4 of "A Summary of Factors Affecting IBUs"
+   // Part 3: Mosher.  Separate whole-hop and pellet grids that already include gravity.  60 minutes at SG 1.050 is 23%
+   // whole and 28% pellet.
+   //
+   IbuMethods::formula = Ibu::Formula::Mosher;
+   QVERIFY(!IbuMethods::modelsPostBoilIsomerization(Ibu::Formula::Mosher));
+   QVERIFY(!IbuMethods::usesHoppingRateFactor     (Ibu::Formula::Mosher));
+   parms = makeParms(60.0);
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), mgPerLiter * 0.23, 0.001));
+   parms.hopForm = IbuMethods::HopForm::Plug;
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), mgPerLiter * 0.23, 0.001));
+   parms.hopForm = IbuMethods::HopForm::Pellet;
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), mgPerLiter * 0.28, 0.001));
+   parms = makeParms(60.0);
+   parms.wortGravity_sg = 1.060;
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), mgPerLiter * 0.22, 0.001));
+   // Gravity below the first column uses that column.  60 minutes at 1.030 is 24%.
+   parms.wortGravity_sg = 1.020;
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), mgPerLiter * 0.24, 0.001));
+   // 0 minutes and post-boil additions contribute nothing.
+   parms = makeParms(0.0);
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), 0.0, 0.0001));
+   parms.postBoilAddition = true;
+   parms.coolTime_minutes = 30.0;
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), 0.0, 0.0001));
+   // 75 minutes at SG 1.055 is halfway from 60 to 90 minutes and halfway from 1.050 to 1.060.
+   // At 60 minutes that gravity is halfway between 23% and 22% (22.5%).  At 90 minutes both columns are 26%.
+   // Halfway in time is 24.25%.
+   parms = makeParms(75.0);
+   parms.wortGravity_sg = 1.055;
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), mgPerLiter * 0.2425, 0.001));
+   parms.postBoilVolume_liters = 0.0;
+   QCOMPARE(IbuMethods::getIbus(parms), 0.0);
+
+   //
+   // Part 4: Burch.  Midpoint of each published range.  Under 15 minutes is 5%, from 15 up to 45 minutes is 10%, and
+   // 45 minutes or longer is 29%.  Gravity does not change the result.  Pellets get the generic 1.10 factor.
+   //
+   IbuMethods::formula = Ibu::Formula::Burch;
+   QVERIFY(!IbuMethods::modelsPostBoilIsomerization(Ibu::Formula::Burch));
+   QVERIFY(!IbuMethods::usesHoppingRateFactor     (Ibu::Formula::Burch));
+   for (auto const & [minutes, utilization_pct] : {std::pair{ 0.0,  5.0}, std::pair{10.0,  5.0}, std::pair{14.9,  5.0},
+                                                   std::pair{15.0, 10.0}, std::pair{30.0, 10.0}, std::pair{42.0, 10.0},
+                                                   std::pair{45.0, 29.0}, std::pair{60.0, 29.0}, std::pair{90.0, 29.0}}) {
+      parms = makeParms(minutes);
+      QVERIFY2(fuzzyComp(IbuMethods::getIbus(parms), mgPerLiter * utilization_pct / 100.0, 0.001),
+               QString("Burch at %1 minutes").arg(minutes).toLocal8Bit().constData());
+   }
+   parms = makeParms(60.0);
+   parms.wortGravity_sg = 1.080;
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), mgPerLiter * 0.29, 0.001));
+   parms.hopForm = IbuMethods::HopForm::Pellet;
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), mgPerLiter * 0.29 * 1.10, 0.001));
+   parms.hopForm = IbuMethods::HopForm::Plug;
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), mgPerLiter * 0.29 * 1.02, 0.001));
+   parms = makeParms(0.0);
+   parms.postBoilAddition = true;
+   parms.coolTime_minutes = 30.0;
+   QVERIFY(fuzzyComp(IbuMethods::getIbus(parms), 0.0, 0.0001));
+   parms = makeParms(60.0);
+   parms.dryHop = true;
+   auto const dryHopBreakdown = IbuMethods::getIbuBreakdown(parms);
+   QCOMPARE(dryHopBreakdown.boil_ibus, 0.0);
+   QCOMPARE(dryHopBreakdown.postBoil_ibus, 0.0);
+   QCOMPARE(dryHopBreakdown.nonIaa_ibus, 0.0);
+   QVERIFY(fuzzyComp(dryHopBreakdown.dryHop_ibus, mgPerLiter * 0.05, 0.001));
+   QVERIFY(fuzzyComp(dryHopBreakdown.total(), mgPerLiter * 0.05, 0.001));
+
+   //
+   // Part 5: SMPH, against John-Paul Hosom's worked examples in section 4.4 of "A Summary of Factors Affecting IBUs"
    // (https://jphosom.github.io/alchemyoverlord/blog/11-a-summary-of-factors-affecting-ibus/alchemyoverlord-blog-content11.html):
    // OG 1.055, post-boil volume 5.25 gallons (19.87 l), 8.8% AA well-preserved hop cones, 10 minutes natural cooling
    // after flameout, and IBUs one week after the start of fermentation.  He gives:
@@ -1256,7 +1325,7 @@ void RecipeCalcTests::testIbuFormulas() {
    QVERIFY(at80 < at100 / 2.0);
 
    //
-   // Part 4: Recipe level.  With Garetz, doubling the hops gives less than double the IBUs (because of the hopping rate
+   // Part 6: Recipe level.  With Garetz, doubling the hops gives less than double the IBUs (because of the hopping rate
    // factor), whereas with Tinseth it gives exactly double.
    //
    auto recipe = std::make_shared<Recipe>("IBU Formulas Test");
@@ -1313,6 +1382,50 @@ void RecipeCalcTests::testIbuFormulas() {
    recipe->setWortClarity(std::nullopt);
    fermentation->setKrausenHandling(std::nullopt);
    QVERIFY(fuzzyComp(ibusAt(Ibu::Formula::Smph, 0.050), smph50, 0.0001));
+
+   //
+   // Burch counts a dry hop at 5% utilization.  Cascade here is a pellet, so the generic 1.10 factor applies.  Other
+   // formulae still give a dry hop nothing.  50 g of 4% AA pellets in a 20 l batch: 0.05 × 1.10 × 0.04 × 50 × 1000 / 20.
+   //
+   auto dryHop = std::make_shared<RecipeAdditionHop>("Dry hop");
+   dryHop->setHop(this->pimpl->m_cascade_4pct.get());
+   dryHop->setStage(RecipeAddition::Stage::Fermentation);
+   dryHop->setQuantity(0.050);
+   dryHop->setMeasure(Measurement::PhysicalQuantity::Mass);
+   dryHop = recipe->addAddition(dryHop);
+   IbuMethods::formula = Ibu::Formula::Tinseth;
+   QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*dryHop), 0.0, 0.0001));
+   IbuMethods::formula = Ibu::Formula::Burch;
+   double const burchDryHopIbus = 0.05 * 1.10 * 0.04 * 50.0 * 1000.0 / 20.0;
+   auto const fermentationBreakdown = recipe->ibuBreakdownFromHopAddition(*dryHop);
+   QCOMPARE(fermentationBreakdown.boil_ibus, 0.0);
+   QVERIFY(fuzzyComp(fermentationBreakdown.dryHop_ibus, burchDryHopIbus, 0.001));
+   QVERIFY(fuzzyComp(fermentationBreakdown.total(), burchDryHopIbus, 0.001));
+
+   // Packaging-stage hops are dry hops too (RecipeAdditionHop::use()).
+   auto packagingHop = std::make_shared<RecipeAdditionHop>("Packaging hop");
+   packagingHop->setHop(this->pimpl->m_cascade_4pct.get());
+   packagingHop->setStage(RecipeAddition::Stage::Packaging);
+   packagingHop->setQuantity(0.050);
+   packagingHop->setMeasure(Measurement::PhysicalQuantity::Mass);
+   packagingHop = recipe->addAddition(packagingHop);
+   IbuMethods::formula = Ibu::Formula::Tinseth;
+   QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*packagingHop), 0.0, 0.0001));
+   IbuMethods::formula = Ibu::Formula::Burch;
+   auto const packagingBreakdown = recipe->ibuBreakdownFromHopAddition(*packagingHop);
+   QCOMPARE(packagingBreakdown.boil_ibus, 0.0);
+   QVERIFY(fuzzyComp(packagingBreakdown.dryHop_ibus, burchDryHopIbus, 0.001));
+   QVERIFY(fuzzyComp(packagingBreakdown.total(), burchDryHopIbus, 0.001));
+
+   // A dry-hop-only recipe has no IBU estimate until it has a positive batch size.
+   recipe->removeAddition(addition);
+   QVERIFY(fuzzyComp(recipe->IBU(), 2.0 * burchDryHopIbus, 0.001));
+   recipe->setBatchSize_l(0.0);
+   QCOMPARE(recipe->IBU(), 0.0);
+   QCOMPARE(recipe->ibuFromHopAddition(*dryHop), 0.0);
+   QCOMPARE(recipe->ibuFromHopAddition(*packagingHop), 0.0);
+   recipe->setBatchSize_l(20.0);
+   QVERIFY(fuzzyComp(recipe->IBU(), 2.0 * burchDryHopIbus, 0.001));
 
    return;
 }

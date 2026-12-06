@@ -3850,7 +3850,7 @@ Klikk «OK» for å avslutte %2 slik at du kan oppgradere til en nyere versjon.
     </message>
     <message>
         <source>&lt;em&gt;If it&apos;s Brewtarget, we can fix it...&lt;/em&gt;</source>
-        <translation type="unfinished">&lt;em&gt;Hvis det er Brewtarget, kan vi fikse det...&lt;/em&gt;</translation>
+        <translation type="obsolete">&lt;em&gt;Hvis det er Brewtarget, kan vi fikse det...&lt;/em&gt;</translation>
     </message>
     <message>
         <source>Your Data</source>
@@ -7673,6 +7673,10 @@ Programmet avsluttes nå.</translation>
         <source>Heat Capacity BTUs per ...</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Burch&apos;s approximation</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Recipe</name>
@@ -8342,6 +8346,10 @@ Allow for losing about %1 between the fermenter and packaging (what is left in t
             <numerusform>Brukt i %n oppskrift</numerusform>
             <numerusform>Brukt i %n oppskrifter</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Treat Mash and Sparge Water Separately</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -9311,6 +9319,10 @@ Allow for losing about %1 between the fermenter and packaging (what is left in t
     <message>
         <source>Predicted mash pH is %1.</source>
         <translation type="unfinished">Forventet pH i mesken er %1.</translation>
+    </message>
+    <message>
+        <source>Change how water agents are added</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -15487,7 +15499,9 @@ faner</translation>
  • Daniels: from Ray Daniels&apos; &quot;Designing Great Beers&quot;.  Separate figures for pellets and whole hops.
  • mIBU: John-Paul Hosom&apos;s extension of Tinseth, adding bitterness from hops in hot wort after flameout.
  • SMPH: Hosom&apos;s detailed model, which also allows for oxidized alpha acids, polyphenols, hopping rate, wort pH and yeast flocculation.
-Only mIBU and SMPH give IBUs for hops added after flameout (eg whirlpool), using the post-boil steps of the boil profile.  For formulas other than Garetz, Daniels and SMPH, pellets are assumed to give 10% more IBUs than whole hops (plugs 2%).</source>
+ • Mosher: separate utilization tables for whole hops and pellets, based on boil time and wort gravity.
+ • Burch: utilization bands based on boil time, plus 5% utilization for dry hops.
+Only mIBU and SMPH give IBUs for whirlpool and hop-stand additions, using the post-boil steps of the boil profile.  For formulas other than Garetz, Daniels, SMPH and Mosher, pellets are assumed to give 10% more IBUs than whole hops (plugs 2%).</source>
         <translation type="unfinished">Hvordan bitterhet (IBU) beregnes ut fra oppskriftens humletilsettinger.
  • Tinseth: den mest brukte formelen.  Tar hensyn til koketid og vørterens tetthet.
  • Rager: eldre; gir generelt høyere IBU enn Tinseth.
@@ -15496,7 +15510,9 @@ Only mIBU and SMPH give IBUs for hops added after flameout (eg whirlpool), using
  • Daniels: fra Ray Daniels&apos; «Designing Great Beers».  Egne tall for pellets og hel humle.
  • mIBU: John-Paul Hosoms utvidelse av Tinseth, som legger til bitterhet fra humle i varm vørter etter kokeslutt.
  • SMPH: Hosoms detaljerte modell, som også tar hensyn til oksiderte alfasyrer, polyfenoler, humlemengde, vørterens pH og gjærens flokkulering.
-Bare mIBU og SMPH gir IBU for humle tilsatt etter kokeslutt (f.eks. whirlpool), ved hjelp av trinnene etter kok i kokeprofilen.  For andre formler enn Garetz, Daniels og SMPH antas pellets å gi 10% mer IBU enn hel humle (plugger 2%).</translation>
+ • Mosher: Separate utnyttelsestabeller for hel humle og pellets, basert på koketid og vørterens tetthet.
+ • Burch: Utnyttelse etter koketidsintervaller, med 5% utnyttelse ved tørrhumling.
+Bare mIBU og SMPH beregner IBU for humle tilsatt under whirlpool eller hop stand, ut fra stegene etter koking i kokeprofilen.  For andre formler enn Garetz, Daniels, SMPH og Mosher antas pellets å gi 10% mer IBU enn hel humle (plugger 2%).</translation>
     </message>
     <message>
         <source>IBUs from hops added to the mash, as a percentage of what the same hops would give if they were added at the start of the boil and boiled for its full length.  Mash hops contribute little or no bitterness, because alpha acids isomerize very slowly at mash temperatures and much of the hop material stays behind with the grain.  The default is 0%, ie mash hops are assumed to give no IBUs.  This applies whichever IBU formula is selected.</source>
@@ -15960,6 +15976,18 @@ Bare mIBU og SMPH gir IBU for humle tilsatt etter kokeslutt (f.eks. whirlpool), 
     <message>
         <source>Things to check after the last Auto-Adjust, eg ions that couldn&apos;t be brought close to the target, and why</source>
         <translation type="unfinished">Ting som bør kontrolleres etter siste automatiske justering, f.eks. ioner som ikke kunne bringes nær målet, og hvorfor</translation>
+    </message>
+    <message>
+        <source>How you add salts and acid to your brewing water.  If you treat all the water (mash and sparge) together at the start of the brew, each water agent goes into all of it.  If you treat the mash and sparge water separately, each water agent goes where its addition says: Mash with no step (or a step that isn&apos;t a sparge step) is the mash water, Mash with a sparge step is the sparge water, and Boil is the kettle.  The final water profile is the same either way, but only what&apos;s in the mash water affects the mash pH.  When treating the water separately, Auto-Adjust splits each salt between the mash and sparge water according to how much of each there is.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Treat all water together at start of brew</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Treat mash and sparge water separately</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
