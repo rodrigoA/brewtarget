@@ -2101,8 +2101,12 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Mosher&apos;s approximation</source>
+        <translation>Aproximação de Mosher</translation>
+    </message>
+    <message>
         <source>Burch&apos;s approximation</source>
-        <translation type="unfinished"></translation>
+        <translation>Aproximação de Burch</translation>
     </message>
 </context>
 <context>

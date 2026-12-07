@@ -2469,10 +2469,6 @@
         <source>Very High</source>
         <translation type="unfinished"></translation>
     </message>
-    <message>
-        <source>Burch&apos;s approximation</source>
-        <translation type="unfinished"></translation>
-    </message>
 </context>
 <context>
     <name>Recipe</name>
