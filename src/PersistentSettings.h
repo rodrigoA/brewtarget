@@ -46,6 +46,7 @@
 #define AddSettingName(name) namespace PersistentSettings::Names { BtStringConst const name{#name}; }
 AddSettingName(check_version)
 AddSettingName(color_formula)
+AddSettingName(colorBarPathLength_cm)             // See BeerColorWidget
 AddSettingName(config_version)
 AddSettingName(converted)
 AddSettingName(count)                            // backups section
@@ -142,6 +143,7 @@ AddSettingSection(MainWindow)
 AddSettingSection(mashStepTableModel)
 AddSettingSection(miscTable)
 AddSettingSection(miscTableModel)
+AddSettingSection(optionsDialog)
 AddSettingSection(yeastTable)
 AddSettingSection(yeastTableModel)
 AddSettingSection(StockWindow)

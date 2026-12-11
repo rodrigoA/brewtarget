@@ -1,6 +1,7 @@
 #
 # meson.build is part of Brewtarget, and is copyright the following authors 2022-2026:
 #   • Matt Young <mfsy@yahoo.com>
+#   • Rodrigo F A <rodrigoandriollo@gmail.com>
 #
 # Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 # as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -189,7 +190,7 @@
 #
 #
 project('brewtarget', 'cpp',
-        version: '5.4.0',
+        version: '5.5.0',
         license: 'GPL-3.0-or-later',
         meson_version: '>=0.63.0',
         default_options : ['cpp_std=c++23',
@@ -903,6 +904,7 @@ commonSourceFiles = files([
    'src/model/Folder.cpp',
    'src/model/Hop.cpp',
    'src/model/Ingredient.cpp',
+   'src/model/IngredientRequirement.cpp',
    'src/model/Instruction.cpp',
    'src/model/Mash.cpp',
    'src/model/MashStep.cpp',
@@ -963,6 +965,7 @@ commonSourceFiles = files([
    'src/qtModels/tableModels/RecipeAdditionMiscTableModel.cpp',
    'src/qtModels/tableModels/RecipeAdditionYeastTableModel.cpp',
    'src/qtModels/tableModels/RecipeTableModel.cpp',
+   'src/qtModels/tableModels/StockCheckTableModel.cpp',
    'src/qtModels/tableModels/StockUseFermentableTableModel.cpp',
    'src/qtModels/tableModels/StockUseHopTableModel.cpp',
    'src/qtModels/tableModels/StockUseMiscTableModel.cpp',
@@ -1047,6 +1050,7 @@ commonSourceFiles = files([
    'src/widgets/RecipeNotesWidget.cpp',
    'src/widgets/RecipeWaterWidget.cpp',
    'src/widgets/SelectionControl.cpp',
+   'src/widgets/StockCheckWidget.cpp',
    'src/widgets/SmartAmountSettings.cpp',
    'src/widgets/SmartAmounts.cpp',
    'src/widgets/SmartDigitWidget.cpp',
@@ -1075,6 +1079,7 @@ unitTestExtraSourceFiles = files([
    'src/unitTests/MashFermentabilityTests.cpp',
    'src/unitTests/MeasurementTests.cpp',
    'src/unitTests/RecipeCalcTests.cpp',
+   'src/unitTests/RecipeExtrasWidgetTests.cpp',
    'src/unitTests/SerializationTests.cpp',
    'src/unitTests/TestClassBase.cpp',
    'src/unitTests/TestData.cpp',
@@ -1226,6 +1231,7 @@ mocHeaders = files([
    'src/qtModels/tableModels/RecipeAdditionMiscTableModel.h',
    'src/qtModels/tableModels/RecipeAdditionYeastTableModel.h',
    'src/qtModels/tableModels/RecipeTableModel.h',
+   'src/qtModels/tableModels/StockCheckTableModel.h',
    'src/qtModels/tableModels/StockUseFermentableTableModel.h',
    'src/qtModels/tableModels/StockUseHopTableModel.h',
    'src/qtModels/tableModels/StockUseMiscTableModel.h',
@@ -1266,6 +1272,7 @@ mocHeaders = files([
    'src/widgets/RecipeNotesWidget.h',
    'src/widgets/RecipeWaterWidget.h',
    'src/widgets/SelectionControl.h',
+   'src/widgets/StockCheckWidget.h',
    'src/widgets/SmartDigitWidget.h',
    'src/widgets/SmartLabel.h',
    'src/widgets/SmartLineEdit.h',
@@ -1281,6 +1288,7 @@ unitTestMocHeaders = files([
    'src/unitTests/MashFermentabilityTests.h',
    'src/unitTests/MeasurementTests.h',
    'src/unitTests/RecipeCalcTests.h',
+   'src/unitTests/RecipeExtrasWidgetTests.h',
    'src/unitTests/SerializationTests.h',
    'src/unitTests/TestClassBase.h',
    'src/unitTests/WaterAutoAdjusterTests.h',
@@ -1316,6 +1324,7 @@ uiFiles = files([
    'ui/recipeNotesWidget.ui',
    'ui/recipeWaterWidget.ui',
    'ui/refractoDialog.ui',
+   'ui/stockCheckWidget.ui',
    'ui/stockPurchaseIngredientEditor.ui',
    'ui/stockUseIngredientEditor.ui',
    'ui/strikeWaterDialog.ui',
@@ -2013,6 +2022,7 @@ mainExecutable = executable(mainExecutableTargetName,
 testRunner = executable(testRunnerTargetName,
                         unitTestExtraSourceFiles,
                         generatedFromQrc,
+                        generatedFromUi,
                         generatedFromMocForUnitTests,
                         include_directories : includeDirs,
                         dependencies : testRunnerDependencies,
@@ -2079,6 +2089,7 @@ test('Test unit inverses'                    , testRunner, args : ['MeasurementT
 test('Test number display and parsing'       , testRunner, args : ['MeasurementTests', 'testNumberDisplayAndParsing'         ], suite : 'measurement')
 test('Test algorithms'                       , testRunner, args : ['MeasurementTests', 'testAlgorithms'                      ], suite : 'measurement')
 test('Test percentage decimal places'        , testRunner, args : ['MeasurementTests', 'testPercentageDecimalPlaces'         ], suite : 'measurement')
+test('Test dimensionless decimal places'     , testRunner, args : ['MeasurementTests', 'testDimensionlessDecimalPlaces'      ], suite : 'measurement')
 test('Test recipe calculations - all grain'  , testRunner, args : ['RecipeCalcTests', 'recipeCalcTest_allGrain'              ], suite : 'recipe')
 test('Test post boil loss OG'                , testRunner, args : ['RecipeCalcTests', 'postBoilLossOgTest'                   ], suite : 'recipe')
 test('Test boil addition timing'             , testRunner, args : ['RecipeCalcTests', 'testBoilAdditionTiming'               ], suite : 'recipe')
@@ -2089,6 +2100,7 @@ test('Test post-boil IBUs'                   , testRunner, args : ['RecipeCalcTe
 test('Test post-boil ramp time'              , testRunner, args : ['RecipeCalcTests', 'testPostBoilRampTime'                 ], suite : 'recipe')
 test('Test IBU formulas'                     , testRunner, args : ['RecipeCalcTests', 'testIbuFormulas'                      ], suite : 'recipe')
 test('Test inventory'                        , testRunner, args : ['RecipeCalcTests', 'testInventory'                        ], suite : 'recipe')
+test('Test stock check'                      , testRunner, args : ['RecipeCalcTests', 'testStockCheck'                       ], suite : 'recipe')
 test('Test mash water volumes'               , testRunner, args : ['RecipeCalcTests', 'testMashWaterVolumes'                 ], suite : 'recipe')
 test('Test brew log volumes'                 , testRunner, args : ['RecipeCalcTests', 'testBrewLogVolumes'                   ], suite : 'recipe')
 test('Test kettle hop absorption'            , testRunner, args : ['RecipeCalcTests', 'testKettleHopAbsorption'              ], suite : 'recipe')
@@ -2101,6 +2113,7 @@ test('Test water alkalinity'                 , testRunner, args : ['RecipeCalcTe
 test('Test late fermentable additions'       , testRunner, args : ['RecipeCalcTests', 'testLateFermentableAdditions'         ], suite : 'recipe')
 test('Test time-weighted boil gravity'       , testRunner, args : ['RecipeCalcTests', 'testTimeWeightedBoilGravity'          ], suite : 'recipe')
 test('Test recipe snapshots'                 , testRunner, args : ['RecipeCalcTests', 'testRecipeSnapshot'                   ], suite : 'recipe')
+test('Test decimal taste rating'             , testRunner, args : ['RecipeExtrasWidgetTests', 'testDecimalTasteRating'       ], suite : 'recipe')
 test('Test dotBeer imported recipe calcs'    , testRunner, args : ['SerializationTests', 'testDotBeerImportedRecipeCalcs'    ], suite : 'serialization')
 test('Test dotBeer addition step correction' , testRunner, args : ['SerializationTests', 'testDotBeerAdditionStepCorrection' ], suite : 'serialization')
 test('Test brew log calcs'                   , testRunner, args : ['SerializationTests', 'testBrewLogCalcs'                  ], suite : 'serialization')
@@ -2112,6 +2125,7 @@ test('Test clear unused optional vessels'    , testRunner, args : ['Serializatio
 test('Test BeerXML null yield'               , testRunner, args : ['SerializationTests', 'testBeerXmlNullYield'              ], suite : 'serialization')
 test('Test NullSentinel'                     , testRunner, args : ['SerializationTests', 'testNullSentinel'                  ], suite : 'serialization')
 test('Test BeerJSON round trip'              , testRunner, args : ['SerializationTests', 'testBeerJsonRoundTrip'             ], suite : 'serialization')
+test('Test omit empty optional fields'       , testRunner, args : ['SerializationTests', 'testOmitEmptyOptionalFields'       ], suite : 'serialization')
 test('Test all-in-one equipment import'      , testRunner, args : ['SerializationTests', 'testAllInOneEquipmentImport'       ], suite : 'serialization')
 test('Test BeerXML foundation volume'        , testRunner, args : ['SerializationTests', 'testBeerXmlFoundationVolume'       ], suite : 'serialization')
 test('Test BeerXML mash tun figures'         , testRunner, args : ['SerializationTests', 'testBeerXmlMashTunFigures'         ], suite : 'serialization')

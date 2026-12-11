@@ -742,7 +742,7 @@
                     <property name="verticalSpacing">
                      <number>5</number>
                     </property>
-                    <item row="4" column="1">
+                    <item row="5" column="1">
                      <widget class="StyleRangeWidget" name="styleRangeWidget_srm" native="true">
                       <property name="sizePolicy">
                        <sizepolicy hsizetype="MinimumExpanding" vsizetype="Preferred">
@@ -765,7 +765,7 @@
                       </property>
                      </widget>
                     </item>
-                    <item row="4" column="0">
+                    <item row="5" column="0">
                      <widget class="SmartLabel" name="label_color">
                       <property name="contextMenuPolicy">
                        <enum>Qt::CustomContextMenu</enum>
@@ -818,7 +818,7 @@
                       </property>
                      </widget>
                     </item>
-                    <item row="5" column="0">
+                    <item row="4" column="0">
                      <widget class="QLabel" name="label_ibugu">
                       <property name="text">
                        <string>IBU/GU</string>
@@ -873,7 +873,7 @@
                       </property>
                      </widget>
                     </item>
-                    <item row="5" column="1">
+                    <item row="4" column="1">
                      <widget class="IbuGuSlider" name="ibuGuSlider" native="true">
                       <property name="sizePolicy">
                        <sizepolicy hsizetype="MinimumExpanding" vsizetype="Preferred">
@@ -930,6 +930,19 @@
              <layout class="QVBoxLayout" name="verticalLayout_water">
               <item>
                <widget class="RecipeWaterWidget" name="recipeWaterWidget" native="true"/>
+              </item>
+             </layout>
+            </widget>
+            <widget class="QWidget" name="tab_stockCheck">
+             <attribute name="title">
+              <string>Stock Check</string>
+             </attribute>
+             <attribute name="toolTip">
+              <string>What you have in stock of the ingredients for this recipe, and what you would need to buy to brew it</string>
+             </attribute>
+             <layout class="QVBoxLayout" name="verticalLayout_stockCheck">
+              <item>
+               <widget class="StockCheckWidget" name="stockCheckWidget" native="true"/>
               </item>
              </layout>
             </widget>
@@ -1644,7 +1657,14 @@
     <property name="title">
      <string>&amp;Recipe</string>
     </property>
+    <!-- The contents of this sub-menu depend on the current recipe, so they are filled in by MainWindow -->
+    <widget class="QMenu" name="menuPastBrews">
+     <property name="title">
+      <string>Past Brews</string>
+     </property>
+    </widget>
     <addaction name="action_brewit"/>
+    <addaction name="menuPastBrews"/>
    </widget>
    <widget class="QMenu" name="menuAbout">
     <property name="title">
@@ -2246,6 +2266,11 @@
    <class>RecipeWaterWidget</class>
    <extends>QWidget</extends>
    <header>widgets/RecipeWaterWidget.h</header>
+  </customwidget>
+  <customwidget>
+   <class>StockCheckWidget</class>
+   <extends>QWidget</extends>
+   <header>widgets/StockCheckWidget.h</header>
   </customwidget>
   <customwidget>
    <class>BtComboBoxEquipment</class>

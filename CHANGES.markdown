@@ -11,6 +11,36 @@ happens, so I'm now setting it to a slightly arbitrary time early in the morning
 * Shopping Lists
 * We'll list other new features here...
 
+## v5.5.0
+Bug fixes and new features
+
+### New Features
+* Color bar now shows beer glass below, and is adjustable for glass width. [1175](https://github.com/Brewtarget/brewtarget/issues/1175)
+* Plain number fields (eg taste rating, total hop oil) no longer show unnecessary trailing zeroes, and you can choose the
+  maximum number of decimal places by right-clicking the field label (or column heading)
+* New "Past Brews" sub-menu on the Recipe menu lists all the brew logs for the current recipe
+* "Brew It!" on the toolbar and Recipe menu now always brews the recipe shown in the main window
+* "Brew It!" now asks for confirmation if the recipe is a snapshot rather than the latest version
+* Opening a brew log now always switches to the recipe (or recipe snapshot) that was brewed
+
+### Bug Fixes
+* Recipe taste rating - UI does not allow decimals [1186](https://github.com/Brewtarget/brewtarget/issues/1186)
+
+### Release Timestamp
+Tue, 8 Dec 2026 05:05:00 +0100
+
+## v5.4.1
+Bug fix release
+
+### New Features
+None
+
+### Bug Fixes
+* Unsatisfied dependency for Brewtarget update in ubuntu 26.04.1 [1217](https://github.com/Brewtarget/brewtarget/issues/1217)
+
+### Release Timestamp
+Mon, 7 Dec 2026 05:04:01 +0100
+
 ## v5.4.0
 Some new features from old issues.  Plus various bug fixes.
 
