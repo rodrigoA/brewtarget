@@ -1,6 +1,7 @@
 /*╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  * database/DefaultContentLoader.cpp is part of Brewtarget, and is copyright the following authors 2021-2026:
  *   • Matt Young <mfsy@yahoo.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -15,11 +16,22 @@
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌*/
 #include "database/DefaultContentLoader.h"
 
+#include <memory>
+
+#include <QApplication>
 #include <QDebug>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
+#include <QLabel>
 #include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QSplashScreen>
 #include <QSqlDatabase>
-#include <QTextStream>
+#include <QSqlQuery>
+#include <QVBoxLayout>
 
 #include "Application.h"
 #include "config.h"
@@ -31,12 +43,229 @@
 
 namespace {
    char const * const FOLDER_PATH_FOR_SUPPLIED_RECIPES = CONFIG_APPLICATION_NAME_LC;
+   QString const importFolderPath{"New ⭐"};
+
+   // The splash itself stays on top. Make the progress window its transient child during startup.
+   QWidget * splashScreen() {
+      for (auto * widget : QApplication::topLevelWidgets()) {
+         if (qobject_cast<QSplashScreen *>(widget) && widget->isVisible()) {
+            return widget;
+         }
+      }
+      return nullptr;
+   }
+
+   class ImportProgressDialog : public QDialog {
+   public:
+      explicit ImportProgressDialog(int total) :
+         QDialog{splashScreen(), Qt::WindowStaysOnTopHint},
+         status{new QLabel{this}},
+         fileName{new QLabel{this}},
+         progress{new QProgressBar{this}},
+         details{new QPlainTextEdit{this}},
+         buttons{new QDialogButtonBox{QDialogButtonBox::Close, this}} {
+         this->setWindowTitle(QObject::tr("Importing default content"));
+         this->setModal(true);
+         this->setMinimumWidth(420);
+         this->setWindowFlag(Qt::WindowContextHelpButtonHint, false);
+         this->status->setWordWrap(true);
+         this->fileName->setWordWrap(true);
+         this->fileName->setTextFormat(Qt::PlainText);
+         this->progress->setRange(0, total);
+         this->progress->setValue(0);
+         this->details->setReadOnly(true);
+         this->details->hide();
+         this->toggleDetails = this->buttons->addButton(QObject::tr("Show details"), QDialogButtonBox::ActionRole);
+         this->toggleDetails->setCheckable(true);
+         this->toggleDetails->hide();
+         this->buttons->button(QDialogButtonBox::Close)->setEnabled(false);
+
+         auto * layout = new QVBoxLayout{this};
+         layout->addWidget(this->status);
+         layout->addWidget(this->fileName);
+         layout->addWidget(this->progress);
+         layout->addWidget(this->details);
+         layout->addWidget(this->buttons);
+         connect(this->buttons, &QDialogButtonBox::rejected, this, [this]() { this->reject(); });
+         connect(this->toggleDetails, &QPushButton::toggled, this, [this](bool visible) {
+            this->details->setVisible(visible);
+            this->toggleDetails->setText(visible ? QObject::tr("Hide details") : QObject::tr("Show details"));
+            this->adjustSize();
+         });
+      }
+
+      void importing(int number, QString const & name) {
+         this->status->setText(QObject::tr("Importing file %1 of %2").arg(number).arg(this->progress->maximum()));
+         this->fileName->setText(name);
+         this->fileName->show();
+         this->show();
+         this->raise();
+         QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+      }
+
+      void fileFinished(int number) {
+         this->progress->setValue(number);
+      }
+
+      void finalizing() {
+         this->status->setText(QObject::tr("Finalizing"));
+         this->fileName->hide();
+         QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+      }
+
+      void showSummary(bool succeeded, int imported, QStringList const & reports) {
+         this->setWindowTitle(succeeded ? QObject::tr("Default content updated") :
+                                          QObject::tr("Default content update incomplete"));
+         int const total = this->progress->maximum();
+         QString const summary = succeeded
+            ? (total == 1
+                  ? QObject::tr("Default content updated — %1 of 1 file imported").arg(imported)
+                  : QObject::tr("Default content updated — %1 of %2 files imported").arg(imported).arg(total))
+            : (total == 1
+                  ? QObject::tr("Default content update incomplete — %1 of 1 file imported").arg(imported)
+                  : QObject::tr("Default content update incomplete — %1 of %2 files imported").arg(imported).arg(total));
+         this->status->setText(summary);
+         this->fileName->hide();
+         this->details->setPlainText(reports.join("\n\n"));
+         this->toggleDetails->show();
+         this->toggleDetails->setChecked(!succeeded);
+         this->buttons->button(QDialogButtonBox::Close)->setEnabled(true);
+         this->buttons->button(QDialogButtonBox::Close)->setFocus();
+         this->raise();
+         this->exec();
+      }
+
+      void reject() override {
+         // Importers also process Qt events. Ignore Escape and window-manager close requests until the summary.
+         if (this->buttons->button(QDialogButtonBox::Close)->isEnabled()) {
+            QDialog::reject();
+         }
+      }
+
+   private:
+      QLabel * status;
+      QLabel * fileName;
+      QProgressBar * progress;
+      QPlainTextEdit * details;
+      QDialogButtonBox * buttons;
+      QPushButton * toggleDetails = nullptr;
+   };
+
+   // Recipes supplied in "New ⭐/default" belong in the application's top-level recipe folder.
+   bool organizeExampleRecipes(QSqlDatabase & db) {
+      QString const path = FolderCommon::joinPaths(importFolderPath, "default");
+      auto * source = Folder<Recipe>::get(path);
+      if (!source) {
+         return true;
+      }
+
+      auto const recipes = source->children<Recipe>();
+      if (!recipes.isEmpty()) {
+         Folder<Recipe>::ensure(FOLDER_PATH_FOR_SUPPLIED_RECIPES);
+         auto const * destination = Folder<Recipe>::get(FOLDER_PATH_FOR_SUPPLIED_RECIPES);
+         if (!destination) {
+            return false;
+         }
+         for (auto const & recipe : recipes) {
+            recipe->setContainedInFolderId(destination->key());
+         }
+
+         // The setter updates the in-memory object even when its database write fails. Keep the source folder
+         // for the next startup if any of the recipes are still there on disk.
+         QSqlQuery remaining{db};
+         remaining.prepare("SELECT COUNT(*) FROM recipe WHERE contained_in_folder_id = ?");
+         remaining.addBindValue(source->key());
+         if (!remaining.exec() || !remaining.next() || remaining.value(0).toInt() != 0) {
+            return false;
+         }
+      }
+
+      for (auto * folder : {source, Folder<Recipe>::get(importFolderPath)}) {
+         if (folder && folder->empty()) {
+            int const id = folder->key();
+            ObjectStoreWrapper::hardDelete(*folder);
+            if (ObjectStoreWrapper::contains<Folder<Recipe>>(id)) {
+               return false;
+            }
+         }
+      }
+      return true;
+   }
+
+   DefaultContentLoader::UpdateResult importPendingContent(QSqlDatabase & db,
+                                                           int alreadyLoaded,
+                                                           QDir const & dir) {
+      int const total = DefaultContentLoader::availableContentVersion - alreadyLoaded;
+      std::unique_ptr<ImportProgressDialog> dialog;
+      if (Application::isInteractive() && !Application::isScreenshotMode()) {
+         dialog = std::make_unique<ImportProgressDialog>(total);
+      }
+
+      int imported = 0;
+      QStringList reports;
+      for (int number = 1; number <= total; ++number) {
+         QString const pattern = QString{"DefaultContent%1-*"}.arg(alreadyLoaded + number, 3, 10, QChar{'0'});
+         QStringList const matches = dir.entryList({pattern}, QDir::Files);
+         QString const name = matches.size() == 1 ? matches.first() : pattern;
+         if (dialog) {
+            dialog->importing(number, name);
+         }
+
+         if (matches.size() == 1) {
+            auto const result = ImportExport::importFromFile(importFolderPath, dir.absoluteFilePath(name));
+            QString const heading = result.succeeded ? name : QObject::tr("Failed to import %1").arg(name);
+            reports << heading + "\n" + result.report;
+            if (result.succeeded) {
+               ++imported;
+            }
+         } else {
+            reports << QObject::tr("Error matching %1 file pattern in %2 directory").arg(pattern, dir.absolutePath());
+         }
+
+         if (dialog) {
+            dialog->fileFinished(number);
+         }
+      }
+
+      bool succeeded = imported == total;
+      if (succeeded) {
+         if (dialog) {
+            dialog->finalizing();
+         }
+         QString failure = QObject::tr("Could not organize the example recipes.");
+         try {
+            succeeded = organizeExampleRecipes(db);
+            if (succeeded) {
+               failure = QObject::tr("Could not save the default content version.");
+               succeeded = DatabaseSchemaHelper::setDefaultContentVersionFromDb(db,
+                                                                                DefaultContentLoader::availableContentVersion);
+            }
+         } catch (std::exception const & e) {
+            succeeded = false;
+            failure += "\n" + QString::fromUtf8(e.what());
+         }
+         if (!succeeded) {
+            reports << failure;
+         }
+      }
+
+      if (succeeded) {
+         qDebug().noquote() << Q_FUNC_INFO << reports.join("\n\n");
+      } else {
+         qCritical().noquote() << Q_FUNC_INFO << reports.join("\n\n");
+      }
+      if (dialog) {
+         dialog->showSummary(succeeded, imported, reports);
+      }
+      return succeeded ? DefaultContentLoader::UpdateResult::Succeeded : DefaultContentLoader::UpdateResult::Failed;
+   }
+
 }
 
 int constexpr DefaultContentLoader::availableContentVersion = 6;
 
 DefaultContentLoader::UpdateResult DefaultContentLoader::updateContentIfNecessary(QSqlDatabase & db,
-                                                                                  QTextStream  & userMessage) {
+                                                                                   QDir const & contentDir) {
    //
    // Note that it's a coding error to call this function before the DB schema has been updated to whatever the most
    // current version is.  This is because all the various bits of code that we use to import data will be assuming
@@ -95,7 +324,10 @@ DefaultContentLoader::UpdateResult DefaultContentLoader::updateContentIfNecessar
    int const defaultContentAlreadyLoaded = DatabaseSchemaHelper::getDefaultContentVersionFromDb(db);
    if (defaultContentAlreadyLoaded < 0) {
       qWarning() << Q_FUNC_INFO << "Could not read default_content column from settings table";
-      userMessage << "Error reading settings from DB";
+      if (Application::isInteractive() && !Application::isScreenshotMode()) {
+         QMessageBox::critical(splashScreen(), QObject::tr("Default content update incomplete"),
+                               QObject::tr("Could not read the default content version."));
+      }
       return DefaultContentLoader::UpdateResult::Failed;
    }
 
@@ -117,97 +349,7 @@ DefaultContentLoader::UpdateResult DefaultContentLoader::updateContentIfNecessar
                              QObject::tr("New ingredients etc are available. Would you like to add them to your database?"),
                              QMessageBox::Yes | QMessageBox::No,
                              QMessageBox::Yes) == QMessageBox::Yes) {
-      bool succeeded = true;
-
-      QStringList inputFiles;
-      QDir const dir = Application::getResourceDir();
-      for (auto ii = defaultContentAlreadyLoaded + 1; ii <= DefaultContentLoader::availableContentVersion; ++ii) {
-         QString const globPattern = QString{"DefaultContent%1-*"}.arg(ii, 3, 10, QChar{'0'});
-         QStringList const nameFilters{globPattern};
-         QStringList const matchingFiles = dir.entryList(nameFilters, QDir::Files);
-         if (matchingFiles.size() != 1) {
-            //
-            // This is typically a coding error or a packaging error, unless our data directory has been messed with.
-            //
-            qCritical() <<
-               Q_FUNC_INFO << "Search for" << globPattern << "in directory" << dir << "yielded" <<
-               matchingFiles.size() << "results (expecting 1):" << matchingFiles.join(", ");
-            userMessage << QObject::tr("Error matching %1 file pattern in %2 directory").arg(globPattern,
-                                                                                             dir.absolutePath());
-            return DefaultContentLoader::UpdateResult::Failed;
-         }
-         qDebug() << Q_FUNC_INFO << "Will read in" << matchingFiles.at(0);
-         inputFiles << dir.absoluteFilePath(matchingFiles.at(0));
-      }
-
-      if (inputFiles.size() > 0) {
-         //
-         // For recipes that are considered "default" ones, we want to put them in a top-level folder that corresponds
-         // to the application's name (either "brewken" or "brewtarget").
-         //
-         // For other things (ingredients, styles, equipments, etc), we'll put them in a folder called "New ⭐".  (At one
-         // point, I thought about this having a different name depending on
-         // DefaultContentLoader::availableContentVersion, but, on balance, I think that's more confusing than helpful.)
-         //
-         // Now that we have folder paths in dotBeer and (by extension tags) in BeerXML, we can get what we want by:
-         //    - Importing everything into the top-level folder "New ⭐"
-         //    - Looking for any recipes in the subfolder "default" (ie in folder "/New ⭐/default") and moving them to
-         //      the top-level folder "brewken" or "brewtarget".
-         //
-         static QString const importFolderPath = QString{"New ⭐"};
-         succeeded = ImportExport::importFromFiles(importFolderPath, inputFiles);
-         if (succeeded) {
-            QString const importedDefaultsFolderPath = FolderCommon::joinPaths(importFolderPath, "default");
-            if (Folder<Recipe> * const importedDefaultRecipesFolder = Folder<Recipe>::get(importedDefaultsFolderPath)) {
-               int const importedDefaultRecipesFolderKey = importedDefaultRecipesFolder->key();
-               QList<Recipe *> const allNewDefaultRecipes = ObjectStoreWrapper::findAllMatching<Recipe>(
-                  [importedDefaultRecipesFolderKey](Recipe const * recipe) {
-                     return recipe->containedInFolderId() == importedDefaultRecipesFolderKey;
-                  }
-               );
-               qDebug() <<
-                  Q_FUNC_INFO << "Moving" << allNewDefaultRecipes.size() << "Recipes from" <<
-                  importedDefaultsFolderPath << "to" << FOLDER_PATH_FOR_SUPPLIED_RECIPES;
-               if (!allNewDefaultRecipes.isEmpty()) {
-                  // TODO: It would be neat, at some point, to to have a mechanism for setting a property on multiple
-                  //       objects of the same type, so that we could do it in a single DB update.
-                  Folder<Recipe> const * folder = Folder<Recipe>::ensure(FOLDER_PATH_FOR_SUPPLIED_RECIPES);
-                  for (auto const recipe : allNewDefaultRecipes) {
-                     recipe->setContainedInFolderId(folder->key());
-                  }
-               }
-
-               //
-               // Now that we moved the newly-imported default Recipes, we remove the "default" Recipe subfolder and
-               // then its parent (the "New ⭐" folder).  Any "New ⭐" Hop folder, or Yeast folder etc can be assumed
-               // either non-empty or user-created.
-               //
-               for (Folder<Recipe> * folder : {importedDefaultRecipesFolder, Folder<Recipe>::get(importFolderPath)}) {
-                  if (folder) {
-                     if (folder->empty()) {
-                        qDebug() << Q_FUNC_INFO << "Deleting empty folder:" << folder;
-                        ObjectStoreWrapper::hardDelete(*folder);
-                     }
-                  }
-               }
-            }
-
-            //
-            // Record that we're up-to-date on default content, so we don't try to read the files in again next time.
-            //
-            succeeded &= DatabaseSchemaHelper::setDefaultContentVersionFromDb(
-               db,
-               DefaultContentLoader::availableContentVersion
-            );
-         }
-
-      }
-
-      //
-      // ImportExport::importFromFiles will already have shown success/failure pop-ups, so we don't need to interact
-      // further with the user here.
-      //
-      return succeeded ? DefaultContentLoader::UpdateResult::Succeeded : DefaultContentLoader::UpdateResult::Failed;
+      return importPendingContent(db, defaultContentAlreadyLoaded, contentDir);
    }
 
    //

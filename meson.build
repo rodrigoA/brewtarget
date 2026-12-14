@@ -2045,6 +2045,9 @@ test('Test MultiVector'                      , testRunner, args : ['CoreTests', 
 # Need a bit longer than the default 30 second timeout for the log rotation test on some platforms
 test('Test log rotation'                     , testRunner, args : ['CoreTests', 'testLogRotation'                            ], suite : 'core', timeout : 60)
 test('Test DB upgrade from Brewtarget 2.3.1' , testRunner, args : ['DatabaseTests', 'testUpgradeBrewtarget231Database'       ], suite : 'database')
+test('Test default content prompts'          , testRunner, args : ['DatabaseTests', 'testDefaultContentPrompts'              ], suite : 'database')
+test('Test default content bad file'         , testRunner, args : ['DatabaseTests', 'testDefaultContentBadFile'              ], suite : 'database')
+test('Test default content retry'            , testRunner, args : ['DatabaseTests', 'testDefaultContentRetry'                ], suite : 'database', timeout : 90)
 test('Test locking and sharing'              , testRunner, args : ['DatabaseTests', 'testLockingAndSharing'                  ], suite : 'database')
 test('Test automatic recipe versioning'      , testRunner, args : ['DatabaseTests', 'testAutomaticVersioning'                ], suite : 'database')
 test('Test mash auto strike water'           , testRunner, args : ['MashAutoAdjusterTests', 'testStrikeWater'                ], suite : 'mash')

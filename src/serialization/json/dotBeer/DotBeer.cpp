@@ -33,6 +33,7 @@
 #include <QApplication>
 #include <QDateTime>
 #include <QDebug>
+#include <QScopeGuard>
 #include <QString>
 #include <QTextStream>
 #include <QTimeZone>
@@ -1113,10 +1114,9 @@ bool DotBeer::import(QString const & targetFolderPath,
    // imports, processing can take a few seconds or so.
    //
    QApplication::setOverrideCursor(Qt::WaitCursor);
+   auto restoreCursor = qScopeGuard(&QApplication::restoreOverrideCursor);
    QApplication::processEvents();
-   bool const result = validateAndLoad(targetFolderPath, filename, userMessage);
-   QApplication::restoreOverrideCursor();
-   return result;
+   return validateAndLoad(targetFolderPath, filename, userMessage);
 }
 
 namespace {

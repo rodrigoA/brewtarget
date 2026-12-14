@@ -2,6 +2,7 @@
  * serialization/ImportExport.cpp is part of Brewtarget, and is copyright the following authors 2013-2026:
  *   • Matt Young <mfsy@yahoo.com>
  *   • Mik Firestone <mikfire@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -306,24 +307,12 @@ namespace {
    }
 }
 
-bool ImportExport::importFromFiles(QString const & targetFolderPath, std::optional<QStringList> inputFiles) {
-   if (!inputFiles) {
-      inputFiles = selectFiles(ImportOrExport::IMPORT);
-   }
-   if (!inputFiles) {
-      return false;
-   }
-
-   bool allSucceeded = true;
-   for (QString const & filename : *inputFiles) {
-      //
-      // I guess if the user were importing a lot of files in one go, it might be annoying to have a separate result
-      // message for each one, but TBD whether that's much of a use case.  For now, we keep things simple.
-      //
-      qDebug() << Q_FUNC_INFO << "Importing " << filename;
-      QString userMessage;
-      QTextStream userMessageAsStream{&userMessage};
-      bool succeeded = false;
+ImportExport::ImportResult ImportExport::importFromFile(QString const & targetFolderPath, QString const & filename) {
+   qDebug() << Q_FUNC_INFO << "Importing " << filename;
+   QString userMessage;
+   QTextStream userMessageAsStream{&userMessage};
+   bool succeeded = false;
+   try {
       if (filename.endsWith("beer", Qt::CaseInsensitive)) {
          succeeded = DotBeer::import(targetFolderPath, filename, userMessageAsStream);
       } else if (filename.endsWith("json", Qt::CaseInsensitive)) {
@@ -335,10 +324,28 @@ bool ImportExport::importFromFiles(QString const & targetFolderPath, std::option
          userMessageAsStream <<
             QObject::tr("Did not recognise file extension on \"%1\" so nothing read.").arg(filename);
       }
-      qDebug() << Q_FUNC_INFO << "Import " << (succeeded ? "succeeded" : "failed");
-      importExportMsg(ImportOrExport::IMPORT, filename, succeeded, userMessage);
+   } catch (std::exception const & error) {
+      qWarning() << Q_FUNC_INFO << filename << error.what();
+      userMessageAsStream << "\n" << error.what();
+   }
+   qDebug() << Q_FUNC_INFO << "Import " << (succeeded ? "succeeded" : "failed");
+   userMessageAsStream.flush();
+   return {filename, succeeded, userMessage};
+}
 
-      allSucceeded &= succeeded;
+bool ImportExport::importFromFiles(QString const & targetFolderPath, std::optional<QStringList> inputFiles) {
+   if (!inputFiles) {
+      inputFiles = selectFiles(ImportOrExport::IMPORT);
+   }
+   if (!inputFiles) {
+      return false;
+   }
+
+   bool allSucceeded = true;
+   for (QString const & filename : *inputFiles) {
+      auto const result = importFromFile(targetFolderPath, filename);
+      importExportMsg(ImportOrExport::IMPORT, result.fileName, result.succeeded, result.report);
+      allSucceeded &= result.succeeded;
    }
 
    MainWindow::instance().showChanges();

@@ -20,6 +20,7 @@
  *   • Mik Firestone <mikfire@gmail.com>
  *   • Philip Greggory Lee <rocketman768@gmail.com>
  *   • Rob Taylor <robtaylor@floopily.org>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *   • Samuel Östling <MrOstling@gmail.com>
  *   • Théophane Martin <theophane.m@gmail.com>
  *
@@ -857,40 +858,7 @@ void Database::checkForNewDefaultData() {
       (this->pimpl->userDatabaseDidNotExist ? "True" : "False");
    if (!this->pimpl->userDatabaseDidNotExist) {
       auto connection = this->sqlDatabase();
-      QString userMessage;
-      QTextStream userMessageAsStream{&userMessage};
-      auto result = DefaultContentLoader::updateContentIfNecessary(connection, userMessageAsStream);
-      if (result != DefaultContentLoader::UpdateResult::NothingToDo) {
-         bool succeeded = (
-            result == DefaultContentLoader::UpdateResult::Succeeded
-         );
-         QString messageBoxTitle{succeeded ? tr("Success!") : tr("ERROR")};
-         QString messageBoxText;
-         if (succeeded) {
-            // The userMessage parameter will tell how many files were imported/exported and/or skipped (as duplicates)
-            // Do separate messages for import and export as it makes translations easier
-            messageBoxText = QString(
-               tr("Successfully read new default data\n\n%1").arg(userMessage)
-            );
-         } else {
-            messageBoxText = QString(
-               tr("Unable to import some or all of new default data\n\n"
-                  "%1\n\n"
-                  "Log file may contain more details.").arg(userMessage)
-            );
-            qCritical() << Q_FUNC_INFO << userMessage;
-         }
-         qDebug() << Q_FUNC_INFO << "Message box text : " << messageBoxText;
-         // We can get here without a user to show the message to if we are generating screenshots for the manual
-         if (Application::isInteractive()) {
-            QMessageBox msgBox{succeeded ? QMessageBox::Information : QMessageBox::Critical,
-                              messageBoxTitle,
-                              messageBoxText};
-            msgBox.exec();
-         }
-      }
-
-
+      DefaultContentLoader::updateContentIfNecessary(connection, Application::getResourceDir());
    }
 
    return;

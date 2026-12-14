@@ -22,6 +22,7 @@
 
 #include <QApplication>
 #include <QDebug>
+#include <QScopeGuard>
 #include <QFile>
 #include <QList>
 #include <QStringConverter>
@@ -1243,6 +1244,7 @@ namespace {
 
       if(!inputFile.open(QIODevice::ReadOnly)) {
          qWarning() << Q_FUNC_INFO << ": Could not open " << fileName << " for reading";
+         userMessage << inputFile.errorString();
          return false;
       }
 
@@ -1458,8 +1460,7 @@ bool BeerXML::importFromXML(QString const & targetFolderPath, QString const & fi
    // imports, processing can take a few seconds or so.
    //
    QApplication::setOverrideCursor(Qt::WaitCursor);
+   auto restoreCursor = qScopeGuard(&QApplication::restoreOverrideCursor);
    QApplication::processEvents();
-   bool result = validateAndLoad(targetFolderPath, filename, userMessage);
-   QApplication::restoreOverrideCursor();
-   return result;
+   return validateAndLoad(targetFolderPath, filename, userMessage);
 }

@@ -5,6 +5,7 @@
  *   • Matt Young <mfsy@yahoo.com>
  *   • Mik Firestone <mikfire@gmail.com>
  *   • Philip Greggory Lee <rocketman768@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -4011,8 +4012,7 @@ bool DatabaseSchemaHelper::setDefaultContentVersionFromDb(QSqlDatabase const & d
    sqlQuery.prepare(queryString);
    QVariant const bindValue{QString::number(val)};
    sqlQuery.bindValue(":version", bindValue);
-   bool const ret = sqlQuery.exec();
-   return ret;
+   return sqlQuery.exec() && sqlQuery.numRowsAffected() == 1;
 }
 
 

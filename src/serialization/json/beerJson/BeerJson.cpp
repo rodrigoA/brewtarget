@@ -28,6 +28,7 @@
 
 #include <QApplication>
 #include <QDebug>
+#include <QScopeGuard>
 
 #include "calculations/IbuMethods.h"
 #include "database/ObjectStoreWrapper.h"
@@ -1377,10 +1378,9 @@ bool BeerJson::import(QString const & targetFolderPath, QString const & filename
    // imports, processing can take a few seconds or so.
    //
    QApplication::setOverrideCursor(Qt::WaitCursor);
+   auto restoreCursor = qScopeGuard(&QApplication::restoreOverrideCursor);
    QApplication::processEvents();
-   bool result = validateAndLoad(targetFolderPath, filename, userMessage);
-   QApplication::restoreOverrideCursor();
-   return result;
+   return validateAndLoad(targetFolderPath, filename, userMessage);
 }
 
 namespace BeerJson {

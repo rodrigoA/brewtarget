@@ -1,6 +1,7 @@
 /*======================================================================================================================
  * unitTests/DatabaseTests.h is part of Brewtarget, and is copyright the following authors 2026:
  *   • Matt Young <mfsy@yahoo.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -39,6 +40,15 @@ private slots:
     *        scratch at the latest schema version, and that its data is self-consistent.
     */
    void testUpgradeBrewtarget231Database();
+
+   /** \brief No progress window when content is current, and declining keeps the existing reminder choices. */
+   void testDefaultContentPrompts();
+
+   /** \brief An unreadable file is named in the summary, and a later file is still imported. */
+   void testDefaultContentBadFile();
+
+   /** \brief Report a failed content-version write in the progress dialog and retry on unattended startup. */
+   void testDefaultContentRetry();
 
    /**
     * \brief Check the logic for things (eg Mash) that can be shared between Recipes and locked -- see
