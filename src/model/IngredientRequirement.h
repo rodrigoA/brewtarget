@@ -49,8 +49,9 @@ struct RecipeMultiple {
  *        (eg some by mass and some by volume), in which case we cannot add them together, and so there will be one
  *        \c IngredientRequirement for each physical quantity.
  *
- *        Similarly, we do not attempt to convert between physical quantities when comparing what is needed with what is
- *        in stock (see comment on \c StockReductionResult).
+ *        Similarly, we do not attempt to convert between volume and mass when comparing what is needed with what is in
+ *        stock (see comment on \c StockReductionResult).  But we do convert between packets and mass or volume for a
+ *        \c Yeast that has a packet size (see \c StockPurchaseBase::convertAmount).
  */
 class IngredientRequirement {
 public:
@@ -63,8 +64,17 @@ public:
    //! \brief Stock on hand measured in the same physical quantity as \c needed (zero if none)
    StockSummary stock;
 
-   //! \brief Total stock on hand (if any) in each other physical quantity -- eg by volume if \c needed is by mass
+   //! \brief Total stock on hand (if any) in each other physical quantity that we could not convert to that of
+   //!        \c needed -- eg by volume if \c needed is by mass
    QList<Measurement::Amount> stockInOtherMeasures;
+
+   /**
+    * \brief If \c true, then you can only buy whole numbers of the ingredient in the physical quantity of \c needed, so
+    *        \c minimumToBuy rounds up.  At the moment, this is only the case for yeast measured in packets.  (Other
+    *        things measured by count, eg Whirlfloc tablets, can come in packs of several, so we don't try to second
+    *        guess them.)
+    */
+   bool buyInWholeUnits = false;
 
    /**
     * \brief Returns \c false if we cannot tell whether we have enough stock, because what we have in the same physical
@@ -79,10 +89,12 @@ public:
 
    /**
     * \brief The minimum amount the brewer needs to buy (in the same units as \c needed), or \c std::nullopt if we can't
-    *        tell (because \c canCompare() returned \c false).  Zero if there is already enough in stock.
+    *        tell (because \c canCompare() returned \c false).  Zero if there is already enough in stock.  If \c buyInWholeUnits is set, this is
+    *        rounded up to a whole number.
     *
-    *        Note that, per comments on \c StockSummary, stock that is past its best before date, or not yet marked as
-    *        received, is counted as being in stock.  It's up to the brewer to decide whether to use it.
+    *        Note that, per comments on \c StockSummary, stock that is past its best before date is counted as being in
+    *        stock (and it's up to the brewer to decide whether to use it), but stock that is on order (ie not yet
+    *        received) is not.
     */
    std::optional<Measurement::Amount> minimumToBuy() const;
 

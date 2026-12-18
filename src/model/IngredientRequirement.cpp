@@ -24,6 +24,7 @@
 
 #include "model/Fermentable.h"
 #include "model/Hop.h"
+#include "model/IngredientAmount.h" // For IngredientAmountUtils
 #include "model/Misc.h"
 #include "model/RecipeAdditionFermentable.h"
 #include "model/RecipeAdditionHop.h"
@@ -60,7 +61,11 @@ std::optional<Measurement::Amount> IngredientRequirement::minimumToBuy() const {
    if (!this->canCompare()) {
       return std::nullopt;
    }
-   return Measurement::Amount{this->needed.unit->getPhysicalQuantity(), shortfall(*this)};
+   double toBuy = shortfall(*this);
+   if (this->buyInWholeUnits) {
+      toBuy = IngredientAmountUtils::countForQuantity(toBuy);
+   }
+   return Measurement::Amount{this->needed.unit->getPhysicalQuantity(), toBuy};
 }
 
 template<class IngredientClass>
@@ -96,6 +101,10 @@ QList<IngredientRequirement> IngredientRequirement::calculate(QList<RecipeMultip
             newRequirement.ingredient = ingredient;
             newRequirement.needed     = Measurement::Amount{physicalQuantity, 0.0};
             newRequirement.stock      = StockSummary{physicalQuantity};
+            // See comment in header.  StockPurchaseClass::convertAmount knows which ingredients come in packets.
+            newRequirement.buyInWholeUnits =
+               physicalQuantity == Measurement::PhysicalQuantity::Count &&
+               requires { ingredient->convertAmount(amount, Measurement::PhysicalQuantity::Count); };
             requirements.insert(mapKey, newRequirement);
             ingredients.insert(mapKey, ingredient);
          }
@@ -110,11 +119,27 @@ QList<IngredientRequirement> IngredientRequirement::calculate(QList<RecipeMultip
    for (auto ii = requirements.begin(); ii != requirements.end(); ++ii) {
       IngredientRequirement & requirement = ii.value();
       Measurement::PhysicalQuantity const neededPhysicalQuantity = ii.key().second;
-      auto const stockByMeasure = StockPurchaseClass::getStockByMeasure(*ingredients.value(ii.key()), asOf);
+      IngredientClass const & ingredient = *ingredients.value(ii.key());
+      auto const stockByMeasure = StockPurchaseClass::getStockByMeasure(ingredient, asOf);
       for (auto jj = stockByMeasure.cbegin(); jj != stockByMeasure.cend(); ++jj) {
          if (jj.key() == neededPhysicalQuantity) {
-            requirement.stock = jj.value();
-         } else {
+            requirement.stock.addConverted(jj.value(), [](Measurement::Amount const & amount,
+                                                          [[maybe_unused]] Measurement::PhysicalQuantity const pq) {
+               return std::optional<Measurement::Amount>{amount};
+            });
+            continue;
+         }
+         //
+         // Stock in a different physical quantity can still count if we can convert it -- eg for a yeast with a packet
+         // size, stock measured by mass when the recipe measures in packets.
+         //
+         bool const converted = requirement.stock.addConverted(
+            jj.value(),
+            [&ingredient](Measurement::Amount const & amount, Measurement::PhysicalQuantity const physicalQuantity) {
+               return StockPurchaseClass::convertAmount(ingredient, amount, physicalQuantity);
+            }
+         );
+         if (!converted && jj.value().total.quantity > 0.0) {
             requirement.stockInOtherMeasures.append(jj.value().total);
          }
       }
