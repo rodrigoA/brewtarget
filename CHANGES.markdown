@@ -49,12 +49,19 @@ Also drop `Drop Fermentable::ibuGalPerLb` which is a rather obscure field that i
 * A stock purchase with nothing yet received (and no date received) now counts as "on order": it is shown as such in
   the stock check, and is not counted as stock on hand.  When you set the date received on such a purchase, the amount
   received is filled in from the amount ordered
+* Better support for kettle souring [368](https://github.com/Brewtarget/brewtarget/issues/368): a "Souring Wort" mash
+  step can now come after the sparge (including when the mash is worked out automatically), souring steps are no longer
+  counted in the mash's total time, and the brewing instructions now say what to do for a souring step, including the
+  target pH if set, and the souring culture if it's in the recipe (as a yeast added at the souring step).  A souring
+  culture added in the mash or boil no longer affects the final gravity, and, with SMPH, a kettle souring step's end
+  pH is used to estimate the post-boil pH if no boil step has one
 
 ### Bug Fixes
 * Prices in currencies that don't have 2 decimal places (eg Japanese yen, which has none, or Kuwaiti dinar, which has 3)
   were stored and shown wrongly.  Existing prices in these currencies are corrected when you upgrade.  Also corrected
   the currency codes for Sierra Leonean leone (SLE) and Zimbabwe Gold (ZWG), and added the Venezuelan digital bolívar
 * Recipe taste rating - UI does not allow decimals [1186](https://github.com/Brewtarget/brewtarget/issues/1186)
+* Creating new stock purchase - initial prompt for name is disconcerting [1207](https://github.com/Brewtarget/brewtarget/issues/1207)
 * Recipe::tasteRating should be an optional field [1222](https://github.com/Brewtarget/brewtarget/issues/1222)
 
 ### Release Timestamp

@@ -3,6 +3,7 @@
  *   • Mattias Måhl <mattias@kejsarsten.com>
  *   • Matt Young <mfsy@yahoo.com>
  *   • Philip Greggory Lee <rocketman768@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -210,6 +211,13 @@ private slots:
    void testMashFinalRestTemp();
 
    /**
+    * \brief Kettle souring (see \c MashStep::isWortSouring): a souring culture pitched in the mash or kettle doesn't
+    *        affect FG or the yeast flocculation used by SMPH; the souring step's end pH is used for the post-boil pH
+    *        for SMPH if no boil step has a pH; and the brewing instructions name the souring culture.
+    */
+   void testKettleSouring();
+
+   /**
     * \brief Verify that taking a snapshot of a recipe (ie copying it and making the copy the original's ancestor, as
     *        the "Snapshot Recipe" context menu action and automatic versioning both do) works for a recipe with first
     *        wort, boil and post-boil hop additions.  In particular:
@@ -222,6 +230,13 @@ private slots:
     *          - The same is true when the snapshot is made by automatic versioning
     */
    void testRecipeSnapshot();
+
+   /**
+    * \brief Time in the boil is limited to the boil.  A longer addition time, including one entered in weeks or as
+    *        +infinity, is the whole boil.  Zero, negative, and NaN do not start the kettle-gravity integration.
+    */
+   void testKettleGravityAveragingInterval_data();
+   void testKettleGravityAveragingInterval();
 };
 
 #endif

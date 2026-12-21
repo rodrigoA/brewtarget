@@ -61,6 +61,12 @@ private slots:
     *        creates one new version (to which the BrewLogs move), and nothing else does.
     */
    void testAutomaticVersioning();
+
+   /**
+    * \brief A hard delete that does not remove exactly one database row must leave the object in the cache, with its
+    *        key unchanged, so the cache and the database cannot disagree.
+    */
+   void testHardDeleteKeepsCacheWhenRowRemains();
 };
 
 #endif

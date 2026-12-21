@@ -642,6 +642,13 @@ message(STATUS "Using Qt version " ${Qt6Core_VERSION})
 #    Boost.Core, part of collection of the Boost C++ Libraries, is a collection of core utilities used by other Boost
 #    libraries.  Boost JSON needs a more recent version than 1.71.
 #
+#    *******************************
+#    *** Boost.NumericConversion ***
+#    *******************************
+#
+#    The Boost Numeric Conversion header-only library is useful, eg, for converting between floating point and integer
+#    types (where you have to handle the case that one type can hold larger numbers than the other).
+#
 set(Boost_USE_STATIC_LIBS ON)
 #
 # Newer versions of Boost.JSON use Boost.Charconv for serialising floating-point numbers.  Unlike Boost.JSON,
@@ -1167,12 +1174,14 @@ add_test(NAME DatabaseTests.testDefaultContentBadFile               COMMAND ./${
 add_test(NAME DatabaseTests.testDefaultContentRetry                 COMMAND ./${fileName_unitTestRunner} DatabaseTests testDefaultContentRetry                )
 add_test(NAME DatabaseTests.testLockingAndSharing                   COMMAND ./${fileName_unitTestRunner} DatabaseTests testLockingAndSharing                  )
 add_test(NAME DatabaseTests.testAutomaticVersioning                 COMMAND ./${fileName_unitTestRunner} DatabaseTests testAutomaticVersioning                )
+add_test(NAME DatabaseTests.testHardDeleteKeepsCacheWhenRowRemains  COMMAND ./${fileName_unitTestRunner} DatabaseTests testHardDeleteKeepsCacheWhenRowRemains )
 add_test(NAME MashAutoAdjusterTests.testStrikeWater                 COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testStrikeWater                )
 add_test(NAME MashAutoAdjusterTests.testFixedValues                 COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testFixedValues                )
 add_test(NAME MashAutoAdjusterTests.testStepInfusions               COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testStepInfusions              )
 add_test(NAME MashAutoAdjusterTests.testDecoction                   COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testDecoction                  )
 add_test(NAME MashAutoAdjusterTests.testSparge                      COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testSparge                     )
 add_test(NAME MashAutoAdjusterTests.testNoSparge                    COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testNoSparge                   )
+add_test(NAME MashAutoAdjusterTests.testSouring                     COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testSouring                    )
 add_test(NAME MashAutoAdjusterTests.testErrorsAndWarnings           COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testErrorsAndWarnings          )
 add_test(NAME MashAutoAdjusterTests.testSensibleTemperatures        COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testSensibleTemperatures       )
 add_test(NAME MashAutoAdjusterTests.testCheck                       COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testCheck                      )
@@ -1212,6 +1221,7 @@ add_test(NAME RecipeCalcTests.testBoilChangesRecalculate            COMMAND ./${
 add_test(NAME RecipeCalcTests.testPostBoilIbus                      COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testPostBoilIbus                     )
 add_test(NAME RecipeCalcTests.testPostBoilRampTime                  COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testPostBoilRampTime                 )
 add_test(NAME RecipeCalcTests.testIbuFormulas                       COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testIbuFormulas                      )
+add_test(NAME RecipeCalcTests.testKettleSouring                     COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testKettleSouring                    )
 add_test(NAME RecipeCalcTests.testInventory                         COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testInventory                        )
 add_test(NAME RecipeCalcTests.testStockCheck                        COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testStockCheck                       )
 add_test(NAME RecipeCalcTests.testYeastPacketStock                  COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testYeastPacketStock                 )
@@ -1227,6 +1237,7 @@ add_test(NAME RecipeCalcTests.testWaterAlkalinity                   COMMAND ./${
 add_test(NAME RecipeCalcTests.testLateFermentableAdditions          COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testLateFermentableAdditions         )
 add_test(NAME RecipeCalcTests.testTimeWeightedBoilGravity           COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testTimeWeightedBoilGravity          )
 add_test(NAME RecipeCalcTests.testRecipeSnapshot                    COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testRecipeSnapshot                   )
+add_test(NAME RecipeCalcTests.testKettleGravityAveragingInterval    COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testKettleGravityAveragingInterval   )
 add_test(NAME SerializationTests.testDotBeerImportedRecipeCalcs     COMMAND ./${fileName_unitTestRunner} SerializationTests testDotBeerImportedRecipeCalcs    )
 add_test(NAME SerializationTests.testDotBeerAdditionStepCorrection  COMMAND ./${fileName_unitTestRunner} SerializationTests testDotBeerAdditionStepCorrection )
 add_test(NAME SerializationTests.testBrewLogCalcs                   COMMAND ./${fileName_unitTestRunner} SerializationTests testBrewLogCalcs                  )
@@ -1238,6 +1249,8 @@ add_test(NAME SerializationTests.testClearUnusedOptionalVessels     COMMAND ./${
 add_test(NAME SerializationTests.testBeerXmlNullYield               COMMAND ./${fileName_unitTestRunner} SerializationTests testBeerXmlNullYield              )
 add_test(NAME SerializationTests.testNullSentinel                   COMMAND ./${fileName_unitTestRunner} SerializationTests testNullSentinel                  )
 add_test(NAME SerializationTests.testBeerJsonRoundTrip              COMMAND ./${fileName_unitTestRunner} SerializationTests testBeerJsonRoundTrip             )
+add_test(NAME SerializationTests.testBeerJsonIntegerTimes           COMMAND ./${fileName_unitTestRunner} SerializationTests testBeerJsonIntegerTimes           )
+add_test(NAME SerializationTests.testBeerJsonHopAdditionTiming      COMMAND ./${fileName_unitTestRunner} SerializationTests testBeerJsonHopAdditionTiming      )
 add_test(NAME SerializationTests.testOmitEmptyOptionalFields        COMMAND ./${fileName_unitTestRunner} SerializationTests testOmitEmptyOptionalFields       )
 add_test(NAME SerializationTests.testYeastPacketSize                COMMAND ./${fileName_unitTestRunner} SerializationTests testYeastPacketSize               )
 add_test(NAME SerializationTests.testDotBeerStockPurchases          COMMAND ./${fileName_unitTestRunner} SerializationTests testDotBeerStockPurchases         )
@@ -1261,6 +1274,7 @@ add_test(NAME WaterAutoAdjusterTests.testMashPh                     COMMAND ./${
 add_test(NAME WaterAutoAdjusterTests.testAcidAmounts                COMMAND ./${fileName_unitTestRunner} WaterAutoAdjusterTests testAcidAmounts               )
 add_test(NAME WaterAutoAdjusterTests.testRecipeUndoAndKeepInSync    COMMAND ./${fileName_unitTestRunner} WaterAutoAdjusterTests testRecipeUndoAndKeepInSync   )
 add_test(NAME WaterAutoAdjusterTests.testSuggestedTargetMashPh      COMMAND ./${fileName_unitTestRunner} WaterAutoAdjusterTests testSuggestedTargetMashPh     )
+add_test(NAME WaterAutoAdjusterTests.testKettleSouringAcid          COMMAND ./${fileName_unitTestRunner} WaterAutoAdjusterTests testKettleSouringAcid         )
 add_test(NAME WaterAutoAdjusterTests.testExampleProfiles            COMMAND ./${fileName_unitTestRunner} WaterAutoAdjusterTests testExampleProfiles           )
 
 #=================================Installs=====================================

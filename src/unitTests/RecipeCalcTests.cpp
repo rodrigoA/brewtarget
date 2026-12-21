@@ -3,6 +3,7 @@
  *   • Mattias Måhl <mattias@kejsarsten.com>
  *   • Matt Young <mfsy@yahoo.com>
  *   • Philip Greggory Lee <rocketman768@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -18,6 +19,7 @@
 #include "unitTests/RecipeCalcTests.h"
 
 #include <cmath>
+#include <limits>
 #include <numbers> // For std::numbers::pi
 #include <optional>
 #include <tuple>
@@ -3371,6 +3373,60 @@ void RecipeCalcTests::testRecipeSnapshot() {
    return;
 }
 
+void RecipeCalcTests::testKettleGravityAveragingInterval_data() {
+   QTest::addColumn<double>("minutesBeforeFlameout");
+   QTest::addColumn<double>("boilTime_mins");
+   QTest::addColumn<double>("expected_mins");
+
+   constexpr double week_mins = 7.0 * 24.0 * 60.0;
+
+   QTest::newRow("negative addition")     << -15.0                  <<  60.0 <<  0.0;
+   QTest::newRow("negative boil")         <<  15.0                  << -60.0 <<  0.0;
+   QTest::newRow("both negative")         <<  -1.0                  <<  -1.0 <<  0.0;
+   QTest::newRow("zero addition")         <<   0.0                  <<  60.0 <<  0.0;
+   QTest::newRow("zero boil")             <<  15.0                  <<   0.0 <<  0.0;
+   QTest::newRow("both zero")             <<   0.0                  <<   0.0 <<  0.0;
+   QTest::newRow("shorter than the boil") <<  15.0                  <<  60.0 << 15.0;
+   QTest::newRow("equal to the boil")     <<  60.0                  <<  60.0 << 60.0;
+   QTest::newRow("longer than the boil")  <<  90.0                  <<  60.0 << 60.0;
+   QTest::newRow("fraction of a minute")  <<   0.05                 <<  60.0 <<  0.05;
+   QTest::newRow("one week")              << week_mins              <<  60.0 << 60.0;
+   QTest::newRow("1.2847 weeks")          << (1.2847 * week_mins)   <<  60.0 << 60.0;
+   QTest::newRow("1287 weeks")            << (1287.0 * week_mins)   <<  60.0 << 60.0;
+   QTest::newRow("not a number")          << std::numeric_limits<double>::quiet_NaN() << 60.0 << 0.0;
+   QTest::newRow("boil not a number")     << 15.0 << std::numeric_limits<double>::quiet_NaN() << 0.0;
+   QTest::newRow("positive infinity")     << std::numeric_limits<double>::infinity()  << 60.0 << 60.0;
+   QTest::newRow("negative infinity")     << -std::numeric_limits<double>::infinity() << 60.0 << 0.0;
+   return;
+}
+
+void RecipeCalcTests::testKettleGravityAveragingInterval() {
+   QFETCH(double, minutesBeforeFlameout);
+   QFETCH(double, boilTime_mins);
+   QFETCH(double, expected_mins);
+
+   auto recipe = std::make_shared<Recipe>(QString{"Boil cap %1"}.arg(QTest::currentDataTag()));
+   ObjectStoreWrapper::insert(recipe);
+   auto boil = std::make_shared<Boil>("Boil for addition cap");
+   boil->setBoilTime_mins(boilTime_mins);
+   ObjectStoreWrapper::insert(boil);
+   recipe->setBoil(boil);
+   auto hop = std::make_shared<Hop>("Hop for addition cap");
+   ObjectStoreWrapper::insert(hop);
+   auto addition = std::make_shared<RecipeAdditionHop>("Capped hop addition");
+   addition->setHop(hop.get());
+   addition->setStage(RecipeAddition::Stage::Boil);
+   addition->setQuantity(0.020);
+   addition->setMeasure(Measurement::PhysicalQuantity::Mass);
+   addition->setAddAtTime_mins(minutesBeforeFlameout);
+   recipe->addAddition(addition);
+
+   auto const timing = recipe->boilAdditionTiming(*addition);
+   QVERIFY(!timing.postBoil);
+   QCOMPARE(timing.boilProper_mins, expected_mins);
+   return;
+}
+
 void RecipeCalcTests::testAdditionStepsFollowStepChanges() {
    //
    // First, the mapping on its own
@@ -3455,6 +3511,159 @@ void RecipeCalcTests::testAdditionStepsFollowStepChanges() {
    mash->removeAllSteps();
    QCOMPARE(steps(), (std::tuple{std::optional<int>{}, std::optional<int>{}, std::optional<int>{}}));
 
+   return;
+}
+
+void RecipeCalcTests::testKettleSouring() {
+   qDebug() << Q_FUNC_INFO << "Starting";
+
+   //
+   // Make sure we put the IBU formula back to what TestEnvironment set, however we exit this function
+   //
+   struct RestoreIbuFormula {
+      Ibu::Formula const saved = IbuMethods::formula;
+      ~RestoreIbuFormula() { IbuMethods::formula = saved; }
+   } restoreIbuFormula;
+   IbuMethods::formula = Ibu::Formula::Smph;
+
+   //
+   // The fixtures need to be in the object store for additions to refer to them (by ID), but other tests might already
+   // have put them there
+   //
+   if (this->pimpl->m_twoRow->key() <= 0) {
+      ObjectStoreWrapper::insert(this->pimpl->m_twoRow);
+   }
+   if (this->pimpl->m_cascade_4pct->key() <= 0) {
+      ObjectStoreWrapper::insert(this->pimpl->m_cascade_4pct);
+   }
+
+   auto recipe = std::make_shared<Recipe>("Kettle Souring Test");
+   ObjectStoreWrapper::insert(recipe);
+   recipe->setBatchSize_l(20.0);
+   recipe->setEquipment(this->pimpl->m_equipFiveGalNoLoss);
+   auto boil = recipe->nonOptBoil();
+   boil->setPreBoilSize_l(24.0);
+   boil->setBoilTime_mins(60.0);
+
+   auto grain = std::make_shared<RecipeAdditionFermentable>("Kettle Souring Test Grain");
+   grain->setFermentable(this->pimpl->m_twoRow.get());
+   grain->setStage(RecipeAddition::Stage::Mash);
+   grain->setQuantity(5.0);
+   grain->setMeasure(Measurement::PhysicalQuantity::Mass);
+   recipe->addAddition(grain);
+
+   auto hops = std::make_shared<RecipeAdditionHop>("Kettle Souring Test Boil 60");
+   hops->setHop(this->pimpl->m_cascade_4pct.get());
+   hops->setStage(RecipeAddition::Stage::Boil);
+   hops->setStep(2);
+   hops->setAddAtTime_mins(60.0);
+   hops->setQuantity(0.050);
+   hops->setMeasure(Measurement::PhysicalQuantity::Mass);
+   hops = recipe->addAddition(hops);
+
+   auto mash = std::make_shared<Mash>("Kettle Souring Test Mash");
+   ObjectStoreWrapper::insert(mash);
+   auto strike = std::make_shared<MashStep>("Strike");
+   strike->setType(MashStep::Type::Infusion);
+   strike->setStartTemp_c(66.0);
+   strike->setStepTime_mins(60.0);
+   strike->setAmount_l(24.0);
+   mash->add(strike);
+   auto kettleSour = std::make_shared<MashStep>("Kettle sour");
+   kettleSour->setType(MashStep::Type::SouringWort);
+   kettleSour->setStartTemp_c(40.0);
+   kettleSour->setStepTime_mins(48.0 * 60.0);
+   mash->add(kettleSour);
+   recipe->setMash(mash);
+
+   //
+   // The souring culture (very attenuative, very flocculent) is pitched at the kettle souring step, and comes before
+   // the ale yeast in the recipe.  Neither its attenuation nor its flocculation should be used.
+   //
+   auto makeYeast = [](QString const & name, Yeast::Type const type, Yeast::Flocculation const flocculation,
+                       double const attenuation_pct) {
+      auto yeast = std::make_shared<Yeast>(name);
+      yeast->setType(type);
+      yeast->setFlocculation(flocculation);
+      yeast->setAttenuationMin_pct(attenuation_pct);
+      yeast->setAttenuationMax_pct(attenuation_pct);
+      ObjectStoreWrapper::insert(yeast);
+      return yeast;
+   };
+   auto lacto = makeYeast("Kettle Souring Test Lacto", Yeast::Type::Lacto, Yeast::Flocculation::VeryHigh, 95.0);
+   auto ale   = makeYeast("Kettle Souring Test Ale"  , Yeast::Type::Ale  , Yeast::Flocculation::Low     , 70.0);
+   auto lactoAddition = std::make_shared<RecipeAdditionYeast>(*recipe, *lacto);
+   lactoAddition->setStage(RecipeAddition::Stage::Mash);
+   lactoAddition->setStep(2);
+   lactoAddition->setQuantity(1.0);
+   lactoAddition->setMeasure(Measurement::PhysicalQuantity::Count);
+   lactoAddition = recipe->addAddition(lactoAddition);
+   auto aleAddition = std::make_shared<RecipeAdditionYeast>(*recipe, *ale);
+   aleAddition->setStage(RecipeAddition::Stage::Fermentation);
+   aleAddition->setStep(1);
+   aleAddition->setQuantity(1.0);
+   aleAddition->setMeasure(Measurement::PhysicalQuantity::Count);
+   recipe->addAddition(aleAddition);
+
+   QCOMPARE(recipe->yeastAdditions().size(), 2);
+   QCOMPARE(recipe->fermentingYeastAdditions().size(), 1);
+   QVERIFY(recipe->fermentingYeastAdditions().first()->yeast() == ale.get());
+
+   double const fgWithLacto  = recipe->fg();
+   double const ibuWithLacto = recipe->ibuFromHopAddition(*hops);
+   QVERIFY(fgWithLacto > 1.005);
+   QVERIFY(ibuWithLacto > 1.0);
+
+   //
+   // The brewing instructions name the souring culture
+   //
+   recipe->generateInstructions();
+   bool foundSouring = false;
+   for (auto const & instruction : recipe->instructions()) {
+      if (instruction->directions().contains(lacto->name())) {
+         qDebug() << Q_FUNC_INFO << "Souring instruction:" << instruction->directions();
+         QVERIFY(instruction->directions().contains("pitch"));
+         foundSouring = true;
+      }
+   }
+   QVERIFY2(foundSouring, "Souring culture not mentioned in instructions");
+
+   //
+   // Taking the souring culture out of the recipe makes no difference to FG or IBUs
+   //
+   recipe->removeAddition(lactoAddition);
+   QCOMPARE(recipe->yeastAdditions().size(), 1);
+   QVERIFY(fuzzyComp(recipe->fg()                     , fgWithLacto , 0.0001));
+   QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*hops), ibuWithLacto, 0.0001));
+
+   //
+   // With an end pH on the kettle souring step, and no pH on the boil steps, SMPH uses the souring pH as the post-boil
+   // pH, which lowers the IBUs
+   //
+   kettleSour->setEndAcidity_pH(3.4);
+   double const ibuSoured = recipe->ibuFromHopAddition(*hops);
+   qDebug() << Q_FUNC_INFO << "SMPH IBUs: unsoured" << ibuWithLacto << ", soured to pH 3.4" << ibuSoured;
+   QVERIFY(ibuSoured < ibuWithLacto * 0.95);
+
+   // Other formulae don't use pH
+   IbuMethods::formula = Ibu::Formula::Tinseth;
+   double const tinsethSoured = recipe->ibuFromHopAddition(*hops);
+   kettleSour->setEndAcidity_pH(std::nullopt);
+   QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*hops), tinsethSoured, 0.0001));
+   kettleSour->setEndAcidity_pH(3.4);
+   IbuMethods::formula = Ibu::Formula::Smph;
+
+   //
+   // The souring pH is the pre-boil pH, so, per SMPH, after a 60 minute boil, the post-boil pH is 0.1 lower.  We can
+   // check this by putting that pH on the boil step instead.  A pH on a boil step takes precedence.
+   //
+   QVERIFY(fuzzyComp(IbuMethods::smphPostBoilPh(3.4, 60.0), 3.3, 0.0001));
+   auto const boilSteps = boil->boilSteps();
+   QVERIFY(boilSteps.size() >= 2);
+   boilSteps[1]->setEndAcidity_pH(3.3);
+   QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*hops), ibuSoured, 0.0001));
+   boilSteps[1]->setEndAcidity_pH(5.75);
+   QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*hops), ibuWithLacto, 0.0001));
    return;
 }
 

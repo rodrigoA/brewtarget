@@ -20,9 +20,7 @@
 
 #include <stdexcept>
 
-#include <QApplication>
 #include <QDebug>
-#include <QScopeGuard>
 #include <QFile>
 #include <QList>
 #include <QStringConverter>
@@ -45,10 +43,10 @@
 #include "model/RecipeAdditionHop.h"
 #include "model/RecipeAdditionMisc.h"
 #include "model/RecipeAdditionYeast.h"
-#include "model/RecipeUtils.h"
 #include "model/Style.h"
 #include "model/Water.h"
 #include "model/Yeast.h"
+#include "serialization/ImportExport.h"
 #include "serialization/xml/XmlErrorHandler.h"
 #include "serialization/xml/XmlCoding.h"
 #include "serialization/xml/XmlRecord.h"
@@ -1389,7 +1387,7 @@ BeerXML::~BeerXML() = default;
 
 //»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»
 
-void BeerXML::createXmlFile(QFile & outFile) const {
+void BeerXML::createXmlFile(QIODevice & outFile) const {
    QTextStream out(&outFile);
    // BeerXML specifies the ISO-8859-1 (Latin 1) encoding
    out.setEncoding(QStringConverter::Latin1);
@@ -1404,7 +1402,7 @@ void BeerXML::createXmlFile(QFile & outFile) const {
 
 template<class NE> void BeerXML::toXml(QString const & baseFolderPath,
                                        QList<NE const *> const & nes,
-                                       QFile & outFile) const {
+                                       QIODevice & outFile) const {
    // We don't want to output empty container records
    if (nes.empty()) {
       return;
@@ -1433,34 +1431,20 @@ template<class NE> void BeerXML::toXml(QString const & baseFolderPath,
 // (This is all just a trick to allow the template definition to be here in the .cpp file and not in the header, which
 // means, amongst other things, that we can reference the pimpl.)
 //
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Hop         const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Fermentable const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Yeast       const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Misc        const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Water       const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Style       const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<MashStep    const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Mash        const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Equipment   const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Instruction const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<BrewLog    const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Recipe      const *> const & nes, QFile & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Hop         const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Fermentable const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Yeast       const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Misc        const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Water       const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Style       const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<MashStep    const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Mash        const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Equipment   const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Instruction const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<BrewLog     const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Recipe      const *> const & nes, QIODevice & outFile) const;
 
 // fromXml ====================================================================
 bool BeerXML::importFromXML(QString const & targetFolderPath, QString const & filename, QTextStream & userMessage) {
-   //
-   // During importation we do not want automatic versioning turned on because, during the process of reading in a
-   // Recipe we'll end up creating load of versions of it.  The magic of RAII means it's a one-liner to suspend
-   // automatic versioning, in an exception-safe way, until the end of this function.
-   //
-   RecipeUtils::SuspendRecipeVersioning suspendRecipeVersioning;
-
-   //
-   // Slightly more manually, we also change the cursor to show "busy" while we're doing the import as, for large
-   // imports, processing can take a few seconds or so.
-   //
-   QApplication::setOverrideCursor(Qt::WaitCursor);
-   auto restoreCursor = qScopeGuard(&QApplication::restoreOverrideCursor);
-   QApplication::processEvents();
-   return validateAndLoad(targetFolderPath, filename, userMessage);
+   return ImportExport::runImport([&]() { return validateAndLoad(targetFolderPath, filename, userMessage); });
 }

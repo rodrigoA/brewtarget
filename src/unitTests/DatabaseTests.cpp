@@ -44,11 +44,13 @@
 
 #include "Application.h"
 #include "config.h"
+#include "database/BtSqlQuery.h"
 #include "database/Database.h"
 #include "database/DatabaseSchemaHelper.h"
 #include "database/DefaultContentLoader.h"
 #include "database/ObjectStoreWrapper.h"
 #include "model/BrewLog.h"
+#include "model/Hop.h"
 #include "model/Mash.h"
 #include "model/MashStep.h"
 #include "model/Misc.h"
@@ -902,6 +904,67 @@ void DatabaseTests::testAutomaticVersioning() {
    QCOMPARE(RecipeUtils::latestVersion(*recipe       )->key(), recipe->key());
    QCOMPARE(RecipeUtils::latestVersion(*secondVersion)->key(), recipe->key());
    QCOMPARE(RecipeUtils::latestVersion(*firstVersion )->key(), recipe->key());
+
+   return;
+}
+
+void DatabaseTests::testHardDeleteKeepsCacheWhenRowRemains() {
+   QSqlDatabase db{Database::instance().sqlDatabase()};
+
+   auto hopRowCount = [&db](int const id) {
+      BtSqlQuery query{db};
+      query.prepare("SELECT COUNT(*) FROM hop WHERE id = ?");
+      query.addBindValue(id);
+      if (!query.exec() || !query.next()) {
+         qCritical() << Q_FUNC_INFO << "Error counting hop rows:" << query.lastError().text();
+         return -1;
+      }
+      return query.value(0).toInt();
+   };
+
+   auto deletedHop = std::make_shared<Hop>("Hard Delete Success Hop");
+   ObjectStoreWrapper::insert(deletedHop);
+   int const deletedId = deletedHop->key();
+   QVERIFY(deletedId > 0);
+   QCOMPARE(hopRowCount(deletedId), 1);
+   QVERIFY(ObjectStoreWrapper::contains<Hop>(deletedId));
+
+   ObjectStoreWrapper::hardDelete(*deletedHop);
+   QCOMPARE(hopRowCount(deletedId), 0);
+   QVERIFY(!ObjectStoreWrapper::contains<Hop>(deletedId));
+   QCOMPARE(deletedHop->key(), -1);
+
+   auto hop = std::make_shared<Hop>("Hard Delete Cache Hop");
+   ObjectStoreWrapper::insert(hop);
+   int const id = hop->key();
+   QVERIFY(id > 0);
+   QCOMPARE(hopRowCount(id), 1);
+   QVERIFY(ObjectStoreWrapper::contains<Hop>(id));
+
+   BtSqlQuery createTrigger{db};
+   createTrigger.prepare("CREATE TEMP TRIGGER refuse_hop_delete BEFORE DELETE ON hop "
+                         "BEGIN SELECT RAISE(IGNORE); END");
+   QVERIFY(createTrigger.exec());
+   auto cleanup = qScopeGuard([&db, hop, id]() {
+      BtSqlQuery dropTrigger{db};
+      dropTrigger.prepare("DROP TRIGGER IF EXISTS refuse_hop_delete");
+      dropTrigger.exec();
+      if (ObjectStoreWrapper::contains<Hop>(id)) {
+         ObjectStoreWrapper::hardDelete(*hop);
+      } else {
+         BtSqlQuery query{db};
+         query.prepare("DELETE FROM hop WHERE id = ?");
+         query.addBindValue(id);
+         query.exec();
+      }
+      return;
+   });
+
+   ObjectStoreWrapper::hardDelete(*hop);
+   QCOMPARE(hopRowCount(id), 1);
+   QVERIFY(ObjectStoreWrapper::contains<Hop>(id));
+   QCOMPARE(hop->key(), id);
+   QCOMPARE(ObjectStoreWrapper::getById<Hop>(id).get(), hop.get());
 
    return;
 }
