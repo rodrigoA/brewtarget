@@ -1,7 +1,7 @@
 /*======================================================================================================================
  * unitTests/SerializationTests.h is part of Brewtarget, and is copyright the following authors 2009-2026:
  *   • Matt Young <mfsy@yahoo.com>
- *   • Rodrigo F A <rodrigoandriollo@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -147,6 +147,31 @@ private slots:
     * \brief Check \c Equipment::clearUnusedOptionalVessels treats the mash tun as an optional vessel
     */
    void testClearUnusedMashTun();
+
+   /**
+    * \brief BeerJSON time values are integers, written in the largest unit (seconds through weeks) for which the
+    *        duration is a whole number.  60 minutes is therefore 1 hour; 90 minutes stays 90 minutes; 7.5 minutes is
+    *        450 seconds.  dotBeer still writes a fractional number of minutes.
+    */
+   void testBeerJsonIntegerTimes_data();
+   void testBeerJsonIntegerTimes();
+   //! Verify BeerJSON hop additions export the addition time and duration independently.
+   void testBeerJsonHopAdditionTiming();
+
+   /**
+    * \brief Check \c Yeast::packetSize (Brewtarget issue 731): canonical storage, comparison, counting the recipes that
+    *        measure the yeast in packets, round trip via dotBeer (\c packet_size, added in dotBeer 1.3.0), and that it
+    *        is not written to BeerXML.
+    */
+   void testYeastPacketSize();
+
+   /**
+    * \brief Check dotBeer export and import of stock purchases and their stock uses, including: brew log references
+    *        (kept when the recipe is exported, dropped when it isn't, and tolerated when the recipe is a duplicate on
+    *        import); stock ordered but not received; purchases with no dates (not exported); currency amounts; and the
+    *        per-batch hop and fermentable fields added in dotBeer 1.3.0.
+    */
+   void testDotBeerStockPurchases();
 };
 
 #endif

@@ -10,7 +10,7 @@
 #   • Mik Firestone <mikfire@gmail.com>
 #   • Philip Greggory Lee <rocketman768@gmail.com>
 #   • Robby Workman <rworkman@slackware.com>
-#   • Rodrigo F A <rodrigoandriollo@gmail.com>
+#   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
 #   • Théophane Martin <theophane.m@gmail.com>
 #
 # Brewtarget is free software: you can redistribute it and/or modify
@@ -642,14 +642,44 @@ message(STATUS "Using Qt version " ${Qt6Core_VERSION})
 #    Boost.Core, part of collection of the Boost C++ Libraries, is a collection of core utilities used by other Boost
 #    libraries.  Boost JSON needs a more recent version than 1.71.
 #
+#    *******************************
+#    *** Boost.NumericConversion ***
+#    *******************************
+#
+#    The Boost Numeric Conversion header-only library is useful, eg, for converting between floating point and integer
+#    types (where you have to handle the case that one type can hold larger numbers than the other).
+#
 set(Boost_USE_STATIC_LIBS ON)
+#
+# Newer versions of Boost.JSON use Boost.Charconv for serialising floating-point numbers.  Unlike Boost.JSON,
+# Boost.Charconv is not header-only, so, even though we use Boost.JSON in header-only mode, we need to link against
+# libboost_charconv when it exists.  Boost.Charconv was only introduced in Boost 1.85.0, so we ask for it as an optional
+# component -- ie we get it when it's there and it's not an error when it isn't.  (See also comments in meson.build.)
+#
 if(WIN32)
-   find_package(Boost 1.79.0 REQUIRED)
+   find_package(Boost 1.79.0 REQUIRED OPTIONAL_COMPONENTS charconv)
 elseif(APPLE)
-   find_package(Boost 1.79.0 REQUIRED)
+   find_package(Boost 1.79.0 REQUIRED OPTIONAL_COMPONENTS charconv)
 else()
    # Note that header-only libraries don't have a component
-   find_package(Boost 1.79.0 REQUIRED COMPONENTS stacktrace_backtrace)
+   find_package(Boost 1.79.0 REQUIRED COMPONENTS stacktrace_backtrace OPTIONAL_COMPONENTS charconv)
+endif()
+#
+# When Boost.Charconv is built with GCC, it uses __float128 (via libquadmath) to support to_chars/from_chars on 128-bit
+# floats.  Because we link Boost statically, we have to supply libquadmath ourselves.  (The CMake config files that
+# MSYS2's b2-built Boost installs do not record this dependency.)  libquadmath lives in GCC's own library directory,
+# which find_library() doesn't search, so we ask the compiler where it is.  We link the static version so there is no
+# extra DLL to ship on Windows.  On platforms without libquadmath (eg aarch64), -print-file-name just echoes back the
+# name we gave it, so the IS_ABSOLUTE check fails and we skip this.
+#
+if((TARGET Boost::charconv OR Boost_CHARCONV_FOUND OR Boost_charconv_FOUND) AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+   execute_process(COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=libquadmath.a
+                   OUTPUT_VARIABLE QUADMATH_LIBRARY
+                   OUTPUT_STRIP_TRAILING_WHITESPACE)
+   if(IS_ABSOLUTE "${QUADMATH_LIBRARY}" AND EXISTS "${QUADMATH_LIBRARY}")
+      message("Linking Boost.Charconv with ${QUADMATH_LIBRARY}")
+      list(APPEND Boost_LIBRARIES ${QUADMATH_LIBRARY})
+   endif()
 endif()
 include_directories(${Boost_INCLUDE_DIRS})
 # Uncomment the next two lines if you want to find where Boost headers and DLLs are on your system
@@ -1141,12 +1171,14 @@ add_test(NAME CoreTests.testLogRotation                             COMMAND ./${
 add_test(NAME DatabaseTests.testUpgradeBrewtarget231Database        COMMAND ./${fileName_unitTestRunner} DatabaseTests testUpgradeBrewtarget231Database       )
 add_test(NAME DatabaseTests.testLockingAndSharing                   COMMAND ./${fileName_unitTestRunner} DatabaseTests testLockingAndSharing                  )
 add_test(NAME DatabaseTests.testAutomaticVersioning                 COMMAND ./${fileName_unitTestRunner} DatabaseTests testAutomaticVersioning                )
+add_test(NAME DatabaseTests.testHardDeleteKeepsCacheWhenRowRemains  COMMAND ./${fileName_unitTestRunner} DatabaseTests testHardDeleteKeepsCacheWhenRowRemains )
 add_test(NAME MashAutoAdjusterTests.testStrikeWater                 COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testStrikeWater                )
 add_test(NAME MashAutoAdjusterTests.testFixedValues                 COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testFixedValues                )
 add_test(NAME MashAutoAdjusterTests.testStepInfusions               COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testStepInfusions              )
 add_test(NAME MashAutoAdjusterTests.testDecoction                   COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testDecoction                  )
 add_test(NAME MashAutoAdjusterTests.testSparge                      COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testSparge                     )
 add_test(NAME MashAutoAdjusterTests.testNoSparge                    COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testNoSparge                   )
+add_test(NAME MashAutoAdjusterTests.testSouring                     COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testSouring                    )
 add_test(NAME MashAutoAdjusterTests.testErrorsAndWarnings           COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testErrorsAndWarnings          )
 add_test(NAME MashAutoAdjusterTests.testSensibleTemperatures        COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testSensibleTemperatures       )
 add_test(NAME MashAutoAdjusterTests.testCheck                       COMMAND ./${fileName_unitTestRunner} MashAutoAdjusterTests testCheck                      )
@@ -1169,7 +1201,13 @@ add_test(NAME MeasurementTests.testUnitConversions                  COMMAND ./${
 add_test(NAME MeasurementTests.testUnitInverses                     COMMAND ./${fileName_unitTestRunner} MeasurementTests testUnitInverses                    )
 add_test(NAME MeasurementTests.testNumberDisplayAndParsing          COMMAND ./${fileName_unitTestRunner} MeasurementTests testNumberDisplayAndParsing         )
 add_test(NAME MeasurementTests.testAlgorithms                       COMMAND ./${fileName_unitTestRunner} MeasurementTests testAlgorithms                      )
+add_test(NAME MeasurementTests.testRefractometer                    COMMAND ./${fileName_unitTestRunner} MeasurementTests testRefractometer                   )
+add_test(NAME MeasurementTests.testPlatoAndBrix                     COMMAND ./${fileName_unitTestRunner} MeasurementTests testPlatoAndBrix                    )
+add_test(NAME MeasurementTests.testWaterDensity                     COMMAND ./${fileName_unitTestRunner} MeasurementTests testWaterDensity                    )
+add_test(NAME MeasurementTests.testWortComposition                  COMMAND ./${fileName_unitTestRunner} MeasurementTests testWortComposition                 )
+add_test(NAME MeasurementTests.testPriming                          COMMAND ./${fileName_unitTestRunner} MeasurementTests testPriming                         )
 add_test(NAME MeasurementTests.testPercentageDecimalPlaces          COMMAND ./${fileName_unitTestRunner} MeasurementTests testPercentageDecimalPlaces         )
+add_test(NAME MeasurementTests.testCurrencyAmount                   COMMAND ./${fileName_unitTestRunner} MeasurementTests testCurrencyAmount                  )
 add_test(NAME MeasurementTests.testDimensionlessDecimalPlaces       COMMAND ./${fileName_unitTestRunner} MeasurementTests testDimensionlessDecimalPlaces      )
 add_test(NAME RecipeCalcTests.recipeCalcTest_allGrain               COMMAND ./${fileName_unitTestRunner} RecipeCalcTests recipeCalcTest_allGrain              )
 add_test(NAME RecipeCalcTests.postBoilLossOgTest                    COMMAND ./${fileName_unitTestRunner} RecipeCalcTests postBoilLossOgTest                   )
@@ -1180,8 +1218,10 @@ add_test(NAME RecipeCalcTests.testBoilChangesRecalculate            COMMAND ./${
 add_test(NAME RecipeCalcTests.testPostBoilIbus                      COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testPostBoilIbus                     )
 add_test(NAME RecipeCalcTests.testPostBoilRampTime                  COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testPostBoilRampTime                 )
 add_test(NAME RecipeCalcTests.testIbuFormulas                       COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testIbuFormulas                      )
+add_test(NAME RecipeCalcTests.testKettleSouring                     COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testKettleSouring                    )
 add_test(NAME RecipeCalcTests.testInventory                         COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testInventory                        )
 add_test(NAME RecipeCalcTests.testStockCheck                        COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testStockCheck                       )
+add_test(NAME RecipeCalcTests.testYeastPacketStock                  COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testYeastPacketStock                 )
 add_test(NAME RecipeCalcTests.testMashWaterVolumes                  COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testMashWaterVolumes                 )
 add_test(NAME RecipeCalcTests.testBrewLogVolumes                    COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testBrewLogVolumes                   )
 add_test(NAME RecipeCalcTests.testKettleHopAbsorption               COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testKettleHopAbsorption              )
@@ -1194,6 +1234,7 @@ add_test(NAME RecipeCalcTests.testWaterAlkalinity                   COMMAND ./${
 add_test(NAME RecipeCalcTests.testLateFermentableAdditions          COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testLateFermentableAdditions         )
 add_test(NAME RecipeCalcTests.testTimeWeightedBoilGravity           COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testTimeWeightedBoilGravity          )
 add_test(NAME RecipeCalcTests.testRecipeSnapshot                    COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testRecipeSnapshot                   )
+add_test(NAME RecipeCalcTests.testKettleGravityAveragingInterval    COMMAND ./${fileName_unitTestRunner} RecipeCalcTests testKettleGravityAveragingInterval   )
 add_test(NAME SerializationTests.testDotBeerImportedRecipeCalcs     COMMAND ./${fileName_unitTestRunner} SerializationTests testDotBeerImportedRecipeCalcs    )
 add_test(NAME SerializationTests.testDotBeerAdditionStepCorrection  COMMAND ./${fileName_unitTestRunner} SerializationTests testDotBeerAdditionStepCorrection )
 add_test(NAME SerializationTests.testBrewLogCalcs                   COMMAND ./${fileName_unitTestRunner} SerializationTests testBrewLogCalcs                  )
@@ -1205,7 +1246,11 @@ add_test(NAME SerializationTests.testClearUnusedOptionalVessels     COMMAND ./${
 add_test(NAME SerializationTests.testBeerXmlNullYield               COMMAND ./${fileName_unitTestRunner} SerializationTests testBeerXmlNullYield              )
 add_test(NAME SerializationTests.testNullSentinel                   COMMAND ./${fileName_unitTestRunner} SerializationTests testNullSentinel                  )
 add_test(NAME SerializationTests.testBeerJsonRoundTrip              COMMAND ./${fileName_unitTestRunner} SerializationTests testBeerJsonRoundTrip             )
+add_test(NAME SerializationTests.testBeerJsonIntegerTimes           COMMAND ./${fileName_unitTestRunner} SerializationTests testBeerJsonIntegerTimes           )
+add_test(NAME SerializationTests.testBeerJsonHopAdditionTiming      COMMAND ./${fileName_unitTestRunner} SerializationTests testBeerJsonHopAdditionTiming      )
 add_test(NAME SerializationTests.testOmitEmptyOptionalFields        COMMAND ./${fileName_unitTestRunner} SerializationTests testOmitEmptyOptionalFields       )
+add_test(NAME SerializationTests.testYeastPacketSize                COMMAND ./${fileName_unitTestRunner} SerializationTests testYeastPacketSize               )
+add_test(NAME SerializationTests.testDotBeerStockPurchases          COMMAND ./${fileName_unitTestRunner} SerializationTests testDotBeerStockPurchases         )
 add_test(NAME SerializationTests.testAllInOneEquipmentImport        COMMAND ./${fileName_unitTestRunner} SerializationTests testAllInOneEquipmentImport       )
 add_test(NAME SerializationTests.testBeerXmlFoundationVolume        COMMAND ./${fileName_unitTestRunner} SerializationTests testBeerXmlFoundationVolume       )
 add_test(NAME SerializationTests.testBeerXmlMashTunFigures          COMMAND ./${fileName_unitTestRunner} SerializationTests testBeerXmlMashTunFigures         )
@@ -1226,6 +1271,7 @@ add_test(NAME WaterAutoAdjusterTests.testMashPh                     COMMAND ./${
 add_test(NAME WaterAutoAdjusterTests.testAcidAmounts                COMMAND ./${fileName_unitTestRunner} WaterAutoAdjusterTests testAcidAmounts               )
 add_test(NAME WaterAutoAdjusterTests.testRecipeUndoAndKeepInSync    COMMAND ./${fileName_unitTestRunner} WaterAutoAdjusterTests testRecipeUndoAndKeepInSync   )
 add_test(NAME WaterAutoAdjusterTests.testSuggestedTargetMashPh      COMMAND ./${fileName_unitTestRunner} WaterAutoAdjusterTests testSuggestedTargetMashPh     )
+add_test(NAME WaterAutoAdjusterTests.testKettleSouringAcid          COMMAND ./${fileName_unitTestRunner} WaterAutoAdjusterTests testKettleSouringAcid         )
 add_test(NAME WaterAutoAdjusterTests.testExampleProfiles            COMMAND ./${fileName_unitTestRunner} WaterAutoAdjusterTests testExampleProfiles           )
 
 #=================================Installs=====================================

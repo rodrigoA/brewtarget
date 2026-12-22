@@ -1,6 +1,7 @@
 /*======================================================================================================================
  * unitTests/DatabaseTests.cpp is part of Brewtarget, and is copyright the following authors 2026:
  *   • Matt Young <mfsy@yahoo.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -33,10 +34,12 @@
 #include <QtTest/QtTest>
 
 #include "config.h"
+#include "database/BtSqlQuery.h"
 #include "database/Database.h"
 #include "database/DatabaseSchemaHelper.h"
 #include "database/ObjectStoreWrapper.h"
 #include "model/BrewLog.h"
+#include "model/Hop.h"
 #include "model/Mash.h"
 #include "model/MashStep.h"
 #include "model/Misc.h"
@@ -458,6 +461,36 @@ void DatabaseTests::testUpgradeBrewtarget231Database() {
    QVERIFY2(hopAbsorptionCheck.value(0).toInt() == 0, "Upgraded equipment should have zero hop absorption rates");
    QVERIFY2(countRows(connection, "equipment") > 0, "No equipment to check hop absorption rates on");
 
+   //
+   // Existing yeasts should have no packet size, but should have a (canonical) packet size unit, because the latter is
+   // not optional -- see migrate_to_25.
+   //
+   QSqlQuery packetSizeCheck{connection};
+   QVERIFY(packetSizeCheck.exec(
+      "SELECT COUNT(*) FROM yeast "
+      "WHERE packet_size_quantity IS NOT NULL OR packet_size_unit IS NULL OR packet_size_unit <> 'kilograms'"
+   ));
+   QVERIFY(packetSizeCheck.next());
+   QVERIFY2(packetSizeCheck.value(0).toInt() == 0,
+            "Upgraded yeasts should have no packet size and a packet size unit of kilograms");
+
+   //
+   // Every stock purchase should have at least one of date ordered and date received -- see migrate_to_25.  (Old
+   // inventory entries are given a date received in migrate_to_19.)
+   //
+   for (char const * const tableName : {"fermentable_stock_purchase",
+                                        "hop_stock_purchase",
+                                        "misc_stock_purchase",
+                                        "yeast_stock_purchase"}) {
+      QSqlQuery stockPurchaseDateCheck{connection};
+      QVERIFY(stockPurchaseDateCheck.exec(
+         QString{"SELECT COUNT(*) FROM %1 WHERE date_ordered IS NULL AND date_received IS NULL"}.arg(tableName)
+      ));
+      QVERIFY(stockPurchaseDateCheck.next());
+      QVERIFY2(stockPurchaseDateCheck.value(0).toInt() == 0,
+               qPrintable(QString{"Upgraded %1 has rows with neither date ordered nor date received"}.arg(tableName)));
+   }
+
    return;
 }
 
@@ -619,6 +652,67 @@ void DatabaseTests::testAutomaticVersioning() {
    QCOMPARE(RecipeUtils::latestVersion(*recipe       )->key(), recipe->key());
    QCOMPARE(RecipeUtils::latestVersion(*secondVersion)->key(), recipe->key());
    QCOMPARE(RecipeUtils::latestVersion(*firstVersion )->key(), recipe->key());
+
+   return;
+}
+
+void DatabaseTests::testHardDeleteKeepsCacheWhenRowRemains() {
+   QSqlDatabase db{Database::instance().sqlDatabase()};
+
+   auto hopRowCount = [&db](int const id) {
+      BtSqlQuery query{db};
+      query.prepare("SELECT COUNT(*) FROM hop WHERE id = ?");
+      query.addBindValue(id);
+      if (!query.exec() || !query.next()) {
+         qCritical() << Q_FUNC_INFO << "Error counting hop rows:" << query.lastError().text();
+         return -1;
+      }
+      return query.value(0).toInt();
+   };
+
+   auto deletedHop = std::make_shared<Hop>("Hard Delete Success Hop");
+   ObjectStoreWrapper::insert(deletedHop);
+   int const deletedId = deletedHop->key();
+   QVERIFY(deletedId > 0);
+   QCOMPARE(hopRowCount(deletedId), 1);
+   QVERIFY(ObjectStoreWrapper::contains<Hop>(deletedId));
+
+   ObjectStoreWrapper::hardDelete(*deletedHop);
+   QCOMPARE(hopRowCount(deletedId), 0);
+   QVERIFY(!ObjectStoreWrapper::contains<Hop>(deletedId));
+   QCOMPARE(deletedHop->key(), -1);
+
+   auto hop = std::make_shared<Hop>("Hard Delete Cache Hop");
+   ObjectStoreWrapper::insert(hop);
+   int const id = hop->key();
+   QVERIFY(id > 0);
+   QCOMPARE(hopRowCount(id), 1);
+   QVERIFY(ObjectStoreWrapper::contains<Hop>(id));
+
+   BtSqlQuery createTrigger{db};
+   createTrigger.prepare("CREATE TEMP TRIGGER refuse_hop_delete BEFORE DELETE ON hop "
+                         "BEGIN SELECT RAISE(IGNORE); END");
+   QVERIFY(createTrigger.exec());
+   auto cleanup = qScopeGuard([&db, hop, id]() {
+      BtSqlQuery dropTrigger{db};
+      dropTrigger.prepare("DROP TRIGGER IF EXISTS refuse_hop_delete");
+      dropTrigger.exec();
+      if (ObjectStoreWrapper::contains<Hop>(id)) {
+         ObjectStoreWrapper::hardDelete(*hop);
+      } else {
+         BtSqlQuery query{db};
+         query.prepare("DELETE FROM hop WHERE id = ?");
+         query.addBindValue(id);
+         query.exec();
+      }
+      return;
+   });
+
+   ObjectStoreWrapper::hardDelete(*hop);
+   QCOMPARE(hopRowCount(id), 1);
+   QVERIFY(ObjectStoreWrapper::contains<Hop>(id));
+   QCOMPARE(hop->key(), id);
+   QCOMPARE(ObjectStoreWrapper::getById<Hop>(id).get(), hop.get());
 
    return;
 }

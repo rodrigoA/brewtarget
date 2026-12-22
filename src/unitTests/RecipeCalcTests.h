@@ -3,7 +3,7 @@
  *   • Mattias Måhl <mattias@kejsarsten.com>
  *   • Matt Young <mfsy@yahoo.com>
  *   • Philip Greggory Lee <rocketman768@gmail.com>
- *   • Rodrigo F A <rodrigoandriollo@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -102,10 +102,16 @@ private slots:
 
    /**
     * \brief Check the "Stock Check" calculations (see \c IngredientRequirement): adding up multiple additions of the
-    *        same ingredient, batch multipliers and multiple recipes, expired and not-yet-received stock, and stock
-    *        measured differently from the recipe (eg by mass rather than volume).
+    *        same ingredient, batch multipliers and multiple recipes, expired stock, stock on order, and stock measured
+    *        differently from the recipe (eg by mass rather than volume).
     */
    void testStockCheck();
+
+   /**
+    * \brief Check that, for a yeast with a packet size, we convert between packets and mass when checking and using
+    *        stock (and that we don't when there's no packet size).
+    */
+   void testYeastPacketStock();
 
    /**
     * \brief Check the water volume calculations for the mash, in particular that:
@@ -192,6 +198,26 @@ private slots:
    void testTimeWeightedBoilGravity();
 
    /**
+    * \brief Verify that, when mash (or boil or fermentation) steps are reordered, inserted, deleted or replaced, the
+    *        step numbers of the recipe additions that refer to them are updated to match.  Also tests
+    *        \c OwnedSetHelper::oldToNewPositions directly.
+    */
+   void testAdditionStepsFollowStepChanges();
+
+   /**
+    * \brief Verify that \c Mash::finalRestTemp_c (used for the brew log's final mash temperature) ignores sparge steps
+    *        and any mash-out.
+    */
+   void testMashFinalRestTemp();
+
+   /**
+    * \brief Kettle souring (see \c MashStep::isWortSouring): a souring culture pitched in the mash or kettle doesn't
+    *        affect FG or the yeast flocculation used by SMPH; the souring step's end pH is used for the post-boil pH
+    *        for SMPH if no boil step has a pH; and the brewing instructions name the souring culture.
+    */
+   void testKettleSouring();
+
+   /**
     * \brief Verify that taking a snapshot of a recipe (ie copying it and making the copy the original's ancestor, as
     *        the "Snapshot Recipe" context menu action and automatic versioning both do) works for a recipe with first
     *        wort, boil and post-boil hop additions.  In particular:
@@ -204,6 +230,13 @@ private slots:
     *          - The same is true when the snapshot is made by automatic versioning
     */
    void testRecipeSnapshot();
+
+   /**
+    * \brief Time in the boil is limited to the boil.  A longer addition time, including one entered in weeks or as
+    *        +infinity, is the whole boil.  Zero, negative, and NaN do not start the kettle-gravity integration.
+    */
+   void testKettleGravityAveragingInterval_data();
+   void testKettleGravityAveragingInterval();
 };
 
 #endif

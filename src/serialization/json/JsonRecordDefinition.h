@@ -1,7 +1,7 @@
 /*╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  * serialization/json/JsonRecordDefinition.h is part of Brewtarget, and is copyright the following authors 2020-2026:
  *   • Matt Young <mfsy@yahoo.com>
- *   • Rodrigo F A <rodrigoandriollo@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -218,6 +218,12 @@ public:
       //
       MeasurementWithUnits,
       //
+      // WholeValueWithUnits is MeasurementWithUnits for a file format that requires the value to be an integer, such
+      // as BeerJSON TimeType.  On write we pick the largest unit, in the canonical unit's UnitSystem, for which the
+      // quantity is a whole number.  If none of those units is that close, we use the smallest and round.
+      //
+      WholeValueWithUnits,
+      //
       // In a few circumstances, a field is allowed to be measured in two different ways - eg some quantities can be
       // measured by mass or by volume.  Of course, this only works when there are no shared abbreviations between the
       // two different types of units, but, eg in the case of BeerJSON, the schema creators have taken care to ensure
@@ -275,6 +281,13 @@ public:
       //       referred to (eg &Style::staticMetaObject).
       //
       LocalId,
+      //
+      // An amount of money, eg a stock purchase price.  In dotBeer (see CurrencyAmount in Measurement.beer.schema),
+      // this is an object with "iso_alphabetic_code" (eg "EUR") and "amount" (in the currency's major units, eg 1.23
+      // for €1.23) fields.  The corresponding property should be a \c CurrencyAmount (optionally wrapped in
+      // \c std::optional).
+      //
+      CurrencyAmount,
    };
 
    /**

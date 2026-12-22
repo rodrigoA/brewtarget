@@ -13,21 +13,59 @@ happens, so I'm now setting it to a slightly arbitrary time early in the morning
 
 ## v5.5.0
 Bug fixes and new features
+Also drop `Drop Fermentable::ibuGalPerLb` which is a rather obscure field that is more confusing than helpful.
 
 ### New Features
 * Color bar now shows beer glass below, and is adjustable for glass width. [1175](https://github.com/Brewtarget/brewtarget/issues/1175)
-* Plain number fields (eg taste rating, total hop oil) no longer show unnecessary trailing zeroes, and you can choose the
-  maximum number of decimal places by right-clicking the field label (or column heading)
+* Plain number fields (eg taste rating, total hop oil) no longer show unnecessary trailing zeroes, and you can choose
+  the maximum number of decimal places by right-clicking the field label (or column heading)
 * New "Past Brews" sub-menu on the Recipe menu lists all the brew logs for the current recipe
-* "Brew It!" on the toolbar and Recipe menu now always brews the recipe shown in the main window
-* "Brew It!" now asks for confirmation if the recipe is a snapshot rather than the latest version
+* "Brew It!" on the toolbar and Recipe menu now always brews the recipe shown in the main window.  It also now asks for
+  confirmation if the recipe is a snapshot rather than the latest version
 * Opening a brew log now always switches to the recipe (or recipe snapshot) that was brewed
+* Refractometer tool now applies a wort correction factor, which it can measure from a hydrometer reading, and offers a
+  choice of Novotný and Terrill formulas for correcting readings during fermentation
+  [1228](https://github.com/Brewtarget/brewtarget/issues/1228)
+* Priming calculator can now prime with speise (unfermented wort) or krausen, takes its starting values from the current
+  recipe, and uses more accurate formulas for residual CO₂ and dry malt extract
+  [1229](https://github.com/Brewtarget/brewtarget/issues/1229)
+* Yeasts now have an optional packet size (eg 11.5 g for a dry yeast sachet), saying what "1 packet" means when an
+  amount of that yeast is measured in packets [731](https://github.com/Brewtarget/brewtarget/issues/731)
+* Where a yeast has a packet size, the stock check and "Brew It!" convert between packets and mass or volume, so, eg,
+  yeast bought by the gram can be used for a recipe that measures it in packets
+* Stock purchases, and what was done with the stock, are now read from and written to dotBeer files.  To export
+  particular stock purchases, right-click them in the inventory window and choose Export
+* The File menu's "Export to File" is now three items: "Export Current Recipe to File" (which is what "Export to File"
+  used to do), "Export Selected to File" (what's selected in the tree on the left) and "Export Everything to File" (the
+  whole database, including stock purchases if exporting to dotBeer)
+* Where a yeast's stock is measured in packets, "Brew It!" now takes whole packets (eg 2 packets for a recipe needing
+  1.5), and the stock check rounds the number of packets to buy up to a whole number
+* The recipe printout and brew day instructions show yeast amounts with their equivalent in packets, or in mass or
+  volume, when the yeast has a packet size -- eg "2 packets (23 g)" or "23 g (2 packets = 25 g)"
+* The pitch rate calculator now uses the current recipe's yeast: it shows how many of the yeast's packets are needed,
+  uses the cell count from the recipe for liquid yeast, and compares what the recipe pitches with what is needed
+* The stock purchase editor now requires a date ordered or a date received (or both).  Existing purchases with neither
+  date are given today's date (as the date received if anything was received, otherwise as the date ordered)
+* A stock purchase with nothing yet received (and no date received) now counts as "on order": it is shown as such in
+  the stock check, and is not counted as stock on hand.  When you set the date received on such a purchase, the amount
+  received is filled in from the amount ordered
+* Better support for kettle souring [368](https://github.com/Brewtarget/brewtarget/issues/368): a "Souring Wort" mash
+  step can now come after the sparge (including when the mash is worked out automatically), souring steps are no longer
+  counted in the mash's total time, and the brewing instructions now say what to do for a souring step, including the
+  target pH if set, and the souring culture if it's in the recipe (as a yeast added at the souring step).  A souring
+  culture added in the mash or boil no longer affects the final gravity, and, with SMPH, a kettle souring step's end
+  pH is used to estimate the post-boil pH if no boil step has one
 
 ### Bug Fixes
+* Prices in currencies that don't have 2 decimal places (eg Japanese yen, which has none, or Kuwaiti dinar, which has 3)
+  were stored and shown wrongly.  Existing prices in these currencies are corrected when you upgrade.  Also corrected
+  the currency codes for Sierra Leonean leone (SLE) and Zimbabwe Gold (ZWG), and added the Venezuelan digital bolívar
 * Recipe taste rating - UI does not allow decimals [1186](https://github.com/Brewtarget/brewtarget/issues/1186)
+* Creating new stock purchase - initial prompt for name is disconcerting [1207](https://github.com/Brewtarget/brewtarget/issues/1207)
+* Recipe::tasteRating should be an optional field [1222](https://github.com/Brewtarget/brewtarget/issues/1222)
 
 ### Release Timestamp
-Tue, 8 Dec 2026 05:05:00 +0100
+Sun, 13 Dec 2026 05:05:00 +0100
 
 ## v5.4.1
 Bug fix release

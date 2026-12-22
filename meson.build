@@ -1,7 +1,7 @@
 #
 # meson.build is part of Brewtarget, and is copyright the following authors 2022-2026:
 #   • Matt Young <mfsy@yahoo.com>
-#   • Rodrigo F A <rodrigoandriollo@gmail.com>
+#   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
 #
 # Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 # as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -528,8 +528,12 @@ qtTestRunnerDependencies = dependency('qt6', version : minVersionOfQt, modules: 
 #    Boost.Core, part of collection of the Boost C++ Libraries, is a collection of core utilities used by other Boost
 #    libraries.  Boost JSON needs a more recent version than 1.71.
 #
-#    (We used to use Boost.Regex as an alternative to std::regex for Valijson, but we no longer use Valijson -- see
-#    "Sourcemeta Blaze" below.)
+#    *******************************
+#    *** Boost.NumericConversion ***
+#    *******************************
+#
+#    The Boost Numeric Conversion header-only library is useful, eg, for converting between floating point and integer
+#    types (where you have to handle the case that one type can hold larger numbers than the other).
 #
 # For Boost, per https://mesonbuild.com/Dependencies.html#boost, we only need to supply module names for libraries we
 # need to link against.  For the header-only Boost libraries, the 'boost' dependency suffices.
@@ -539,11 +543,39 @@ if host_machine.system() == 'linux'
    add_global_arguments('-DBOOST_STACKTRACE_LINK', language : 'cpp')
    add_global_arguments('-DBOOST_STACKTRACE_USE_BACKTRACE', language : 'cpp')
 endif
+#
+# Newer versions of Boost.JSON use Boost.Charconv for serialising floating-point numbers.  Unlike Boost.JSON,
+# Boost.Charconv is not header-only, so, even though we use Boost.JSON in header-only mode (via the include of
+# boost/json/src.hpp in main.cpp and TestMain.cpp), we then need to link against libboost_charconv.  Boost.Charconv was
+# introduced in Boost 1.85.0 (see https://www.boost.org/releases/1.85.0/).  Boost.JSON started using it a bit later, but
+# it does no harm to link against it when it's not needed, so we just ask for it whenever it's available.
+#
+# Since we need to know the Boost version before we can decide which modules to ask for, we have to look up Boost
+# twice.  The first lookup is just to get the version.
+#
+if dependency('boost', version : '>=1.79.0', static : true).version().version_compare('>=1.85.0')
+   boostModules += 'charconv'
+endif
 boostDependency = dependency('boost',
                              version : '>=1.79.0',
                              modules : boostModules,
                              static : true)
 message('Boost:', boostDependency.name(), 'found =', boostDependency.found(), 'version =', boostDependency.version())
+
+#
+# When Boost.Charconv is built with GCC, it uses __float128 (via libquadmath) to support to_chars/from_chars on 128-bit
+# floats.  Because we link Boost statically, the dependency on libquadmath does not come along for free (Boost's own
+# CMake config would add it, but Meson's Boost lookup does not), so we have to ask for it explicitly.  On platforms or
+# compilers where libquadmath doesn't exist (eg Clang on Mac), this is a no-op.
+#
+quadmathDependency = dependency('', required : false)
+if boostModules.contains('charconv') and compiler.get_id() == 'gcc'
+   quadmathDependency = compiler.find_library('quadmath', required : false, static : true)
+   if not quadmathDependency.found()
+      quadmathDependency = compiler.find_library('quadmath', required : false)
+   endif
+   message('libquadmath found =', quadmathDependency.found())
+endif
 
 #
 # Extra requirements for Boost Stacktrace
@@ -831,6 +863,7 @@ commonSourceFiles = files([
    'src/Logging.cpp',
    'src/MainWindow.cpp',
    'src/MashAutoAdjuster.cpp',
+   'src/NewRecipeDialog.cpp',
    'src/OptionDialog.cpp',
    'src/PersistentSettings.cpp',
    'src/PrintAndPreviewDialog.cpp',
@@ -848,6 +881,8 @@ commonSourceFiles = files([
    'src/calculations/ColorMethods.cpp',
    'src/calculations/IbuMethods.cpp',
    'src/calculations/MashFermentability.cpp',
+   'src/calculations/Priming.cpp',
+   'src/calculations/RefractometerMethods.cpp',
    'src/catalogs/BoilCatalog.cpp',
    'src/catalogs/EquipmentCatalog.cpp',
    'src/catalogs/FermentableCatalog.cpp',
@@ -1111,6 +1146,7 @@ mocHeaders = files([
    'src/IbuGuSlider.h',
    'src/LatestReleaseFinder.h',
    'src/MainWindow.h',
+   'src/NewRecipeDialog.h',
    'src/OptionDialog.h',
    'src/PrintAndPreviewDialog.h',
    'src/RangedSlider.h',
@@ -1573,6 +1609,7 @@ commonDependencies = [
    qtCommonDependencies,
    libxml2Dependency,
    boostDependency,
+   quadmathDependency,
    dlDependency,
    openSslDependency, # This isn't strictly needed for the testRunner, but no harm comes from including it
    backtraceDependency,
@@ -2047,12 +2084,14 @@ test('Test log rotation'                     , testRunner, args : ['CoreTests', 
 test('Test DB upgrade from Brewtarget 2.3.1' , testRunner, args : ['DatabaseTests', 'testUpgradeBrewtarget231Database'       ], suite : 'database')
 test('Test locking and sharing'              , testRunner, args : ['DatabaseTests', 'testLockingAndSharing'                  ], suite : 'database')
 test('Test automatic recipe versioning'      , testRunner, args : ['DatabaseTests', 'testAutomaticVersioning'                ], suite : 'database')
+test('Test hard delete cache consistency'    , testRunner, args : ['DatabaseTests', 'testHardDeleteKeepsCacheWhenRowRemains' ], suite : 'database')
 test('Test mash auto strike water'           , testRunner, args : ['MashAutoAdjusterTests', 'testStrikeWater'                ], suite : 'mash')
 test('Test mash auto fixed values'           , testRunner, args : ['MashAutoAdjusterTests', 'testFixedValues'                ], suite : 'mash')
 test('Test mash auto step infusions'         , testRunner, args : ['MashAutoAdjusterTests', 'testStepInfusions'              ], suite : 'mash')
 test('Test mash auto decoction'              , testRunner, args : ['MashAutoAdjusterTests', 'testDecoction'                  ], suite : 'mash')
 test('Test mash auto sparge'                 , testRunner, args : ['MashAutoAdjusterTests', 'testSparge'                     ], suite : 'mash')
 test('Test mash auto no sparge'              , testRunner, args : ['MashAutoAdjusterTests', 'testNoSparge'                   ], suite : 'mash')
+test('Test mash auto souring'                 , testRunner, args : ['MashAutoAdjusterTests', 'testSouring'                    ], suite : 'mash')
 test('Test mash auto errors and warnings'    , testRunner, args : ['MashAutoAdjusterTests', 'testErrorsAndWarnings'          ], suite : 'mash')
 test('Test mash auto sensible temperatures'  , testRunner, args : ['MashAutoAdjusterTests', 'testSensibleTemperatures'       ], suite : 'mash')
 test('Test mash auto check'                  , testRunner, args : ['MashAutoAdjusterTests', 'testCheck'                      ], suite : 'mash')
@@ -2083,12 +2122,19 @@ test('Test water auto mash pH'               , testRunner, args : ['WaterAutoAdj
 test('Test water auto acid amounts'          , testRunner, args : ['WaterAutoAdjusterTests', 'testAcidAmounts'               ], suite : 'water')
 test('Test water auto undo and keep in sync' , testRunner, args : ['WaterAutoAdjusterTests', 'testRecipeUndoAndKeepInSync'   ], suite : 'water')
 test('Test water auto suggested target pH'   , testRunner, args : ['WaterAutoAdjusterTests', 'testSuggestedTargetMashPh'     ], suite : 'water')
+test('Test water auto kettle souring acid'   , testRunner, args : ['WaterAutoAdjusterTests', 'testKettleSouringAcid'         ], suite : 'water')
 test('Test water auto example profiles'      , testRunner, args : ['WaterAutoAdjusterTests', 'testExampleProfiles'           ], suite : 'water')
 test('Test unit conversions'                 , testRunner, args : ['MeasurementTests', 'testUnitConversions'                 ], suite : 'measurement')
 test('Test unit inverses'                    , testRunner, args : ['MeasurementTests', 'testUnitInverses'                    ], suite : 'measurement')
 test('Test number display and parsing'       , testRunner, args : ['MeasurementTests', 'testNumberDisplayAndParsing'         ], suite : 'measurement')
 test('Test algorithms'                       , testRunner, args : ['MeasurementTests', 'testAlgorithms'                      ], suite : 'measurement')
+test('Test refractometer'                    , testRunner, args : ['MeasurementTests', 'testRefractometer'                   ], suite : 'measurement')
+test('Test Plato and Brix'                   , testRunner, args : ['MeasurementTests', 'testPlatoAndBrix'                    ], suite : 'measurement')
+test('Test water density'                    , testRunner, args : ['MeasurementTests', 'testWaterDensity'                    ], suite : 'measurement')
+test('Test wort composition'                 , testRunner, args : ['MeasurementTests', 'testWortComposition'                 ], suite : 'measurement')
+test('Test priming'                          , testRunner, args : ['MeasurementTests', 'testPriming'                         ], suite : 'measurement')
 test('Test percentage decimal places'        , testRunner, args : ['MeasurementTests', 'testPercentageDecimalPlaces'         ], suite : 'measurement')
+test('Test currency amount'                  , testRunner, args : ['MeasurementTests', 'testCurrencyAmount'                  ], suite : 'measurement')
 test('Test dimensionless decimal places'     , testRunner, args : ['MeasurementTests', 'testDimensionlessDecimalPlaces'      ], suite : 'measurement')
 test('Test recipe calculations - all grain'  , testRunner, args : ['RecipeCalcTests', 'recipeCalcTest_allGrain'              ], suite : 'recipe')
 test('Test post boil loss OG'                , testRunner, args : ['RecipeCalcTests', 'postBoilLossOgTest'                   ], suite : 'recipe')
@@ -2099,8 +2145,10 @@ test('Test boil changes recalculate'         , testRunner, args : ['RecipeCalcTe
 test('Test post-boil IBUs'                   , testRunner, args : ['RecipeCalcTests', 'testPostBoilIbus'                     ], suite : 'recipe')
 test('Test post-boil ramp time'              , testRunner, args : ['RecipeCalcTests', 'testPostBoilRampTime'                 ], suite : 'recipe')
 test('Test IBU formulas'                     , testRunner, args : ['RecipeCalcTests', 'testIbuFormulas'                      ], suite : 'recipe')
+test('Test kettle souring'                   , testRunner, args : ['RecipeCalcTests', 'testKettleSouring'                    ], suite : 'recipe')
 test('Test inventory'                        , testRunner, args : ['RecipeCalcTests', 'testInventory'                        ], suite : 'recipe')
 test('Test stock check'                      , testRunner, args : ['RecipeCalcTests', 'testStockCheck'                       ], suite : 'recipe')
+test('Test yeast packet stock'               , testRunner, args : ['RecipeCalcTests', 'testYeastPacketStock'                 ], suite : 'recipe')
 test('Test mash water volumes'               , testRunner, args : ['RecipeCalcTests', 'testMashWaterVolumes'                 ], suite : 'recipe')
 test('Test brew log volumes'                 , testRunner, args : ['RecipeCalcTests', 'testBrewLogVolumes'                   ], suite : 'recipe')
 test('Test kettle hop absorption'            , testRunner, args : ['RecipeCalcTests', 'testKettleHopAbsorption'              ], suite : 'recipe')
@@ -2113,6 +2161,7 @@ test('Test water alkalinity'                 , testRunner, args : ['RecipeCalcTe
 test('Test late fermentable additions'       , testRunner, args : ['RecipeCalcTests', 'testLateFermentableAdditions'         ], suite : 'recipe')
 test('Test time-weighted boil gravity'       , testRunner, args : ['RecipeCalcTests', 'testTimeWeightedBoilGravity'          ], suite : 'recipe')
 test('Test recipe snapshots'                 , testRunner, args : ['RecipeCalcTests', 'testRecipeSnapshot'                   ], suite : 'recipe')
+test('Test kettle gravity averaging interval', testRunner, args : ['RecipeCalcTests', 'testKettleGravityAveragingInterval'   ], suite : 'recipe')
 test('Test decimal taste rating'             , testRunner, args : ['RecipeExtrasWidgetTests', 'testDecimalTasteRating'       ], suite : 'recipe')
 test('Test dotBeer imported recipe calcs'    , testRunner, args : ['SerializationTests', 'testDotBeerImportedRecipeCalcs'    ], suite : 'serialization')
 test('Test dotBeer addition step correction' , testRunner, args : ['SerializationTests', 'testDotBeerAdditionStepCorrection' ], suite : 'serialization')
@@ -2125,7 +2174,11 @@ test('Test clear unused optional vessels'    , testRunner, args : ['Serializatio
 test('Test BeerXML null yield'               , testRunner, args : ['SerializationTests', 'testBeerXmlNullYield'              ], suite : 'serialization')
 test('Test NullSentinel'                     , testRunner, args : ['SerializationTests', 'testNullSentinel'                  ], suite : 'serialization')
 test('Test BeerJSON round trip'              , testRunner, args : ['SerializationTests', 'testBeerJsonRoundTrip'             ], suite : 'serialization')
+test('Test BeerJSON integer times'           , testRunner, args : ['SerializationTests', 'testBeerJsonIntegerTimes'           ], suite : 'serialization')
+test('Test BeerJSON hop addition timing'     , testRunner, args : ['SerializationTests', 'testBeerJsonHopAdditionTiming'      ], suite : 'serialization')
 test('Test omit empty optional fields'       , testRunner, args : ['SerializationTests', 'testOmitEmptyOptionalFields'       ], suite : 'serialization')
+test('Test yeast packet size'                , testRunner, args : ['SerializationTests', 'testYeastPacketSize'               ], suite : 'serialization')
+test('Test dotBeer stock purchases'          , testRunner, args : ['SerializationTests', 'testDotBeerStockPurchases'         ], suite : 'serialization')
 test('Test all-in-one equipment import'      , testRunner, args : ['SerializationTests', 'testAllInOneEquipmentImport'       ], suite : 'serialization')
 test('Test BeerXML foundation volume'        , testRunner, args : ['SerializationTests', 'testBeerXmlFoundationVolume'       ], suite : 'serialization')
 test('Test BeerXML mash tun figures'         , testRunner, args : ['SerializationTests', 'testBeerXmlMashTunFigures'         ], suite : 'serialization')

@@ -207,7 +207,10 @@ double Mash::totalSpargeAmount_l() const {
 double Mash::totalTime_mins() const {
    double totalTime = 0.0;
    for (auto const & step : this->mashSteps()) {
-      totalTime += step->stepTime_mins();
+      // See comment in model/Mash.h for why we don't count souring steps
+      if (!step->isSouring()) {
+         totalTime += step->stepTime_mins();
+      }
    }
    return totalTime;
 }
@@ -219,6 +222,27 @@ bool Mash::hasSparge() const {
       }
    }
    return false;
+}
+
+std::optional<double> Mash::finalRestTemp_c() const {
+   QList<std::shared_ptr<MashStep>> restSteps;
+   for (auto const & step : this->mashSteps()) {
+      if (step->isSparge() || step->isWortSouring()) {
+         break;
+      }
+      if (!step->isSouring()) {
+         restSteps.append(step);
+      }
+   }
+   if (restSteps.isEmpty()) {
+      return std::nullopt;
+   }
+
+   if (restSteps.size() > 1 && restSteps.last()->startTemp_c() >= Mash::mashOutMinTemp_c) {
+      restSteps.removeLast();
+   }
+   MashStep const & lastStep = *restSteps.last();
+   return lastStep.endTemp_c().value_or(lastStep.startTemp_c());
 }
 
 void Mash::acceptSetMemberChange(QMetaProperty prop, QVariant val) {

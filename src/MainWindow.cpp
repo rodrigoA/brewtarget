@@ -52,7 +52,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QIcon>
-#include <QInputDialog>
 #include <QIODevice>
 #include <QLinearGradient>
 #include <QLineEdit>
@@ -133,6 +132,10 @@
 #include "model/Mash.h"
 #include "model/Recipe.h"
 #include "model/RecipeAdditionYeast.h"
+#include "model/StockPurchaseFermentable.h"
+#include "model/StockPurchaseHop.h"
+#include "model/StockPurchaseMisc.h"
+#include "model/StockPurchaseYeast.h"
 #include "model/Style.h"
 #include "model/Yeast.h"
 #include "qtModels/sortFilterProxyModels/FermentableSortFilterProxyModel.h"
@@ -219,13 +222,41 @@ namespace {
    /**
     *
     */
+   //
+   // Lower end of the OG and FG sliders.  (Note that we also use this as the lower end of the "preferred" range when
+   // the Style doesn't specify a minimum.)
+   //
+   double constexpr densitySliderMin_sg = 1.000;
+   double constexpr ogSliderMax_sg      = 1.120;
+   double constexpr fgSliderMax_sg      = 1.030;
+
+   //! Range of the IBU slider
+   double constexpr ibuSliderMin =   0.0;
+   double constexpr ibuSliderMax = 120.0;
+
+   /**
+    * \brief Where a Style does not specify one or both ends of a range (eg because there is no meaningful OG range for
+    *        a specialty style), we use the corresponding end(s) of the slider as the end(s) of the "preferred" range.
+    *        This is the same approach as for ABV in \c MainWindow::displayRangesEtcForCurrentRecipeStyle.
+    */
+   QPair<double, double> rangeOrSliderLimits(std::optional<double> const minValue,
+                                             std::optional<double> const maxValue,
+                                             double const sliderMin,
+                                             double const sliderMax) {
+      return {minValue.value_or(sliderMin), maxValue.value_or(sliderMax)};
+   }
+
    void updateDensitySlider(RangedSlider & slider,
                             SmartLabel const & label,
-                            double const minCanonicalValue,
-                            double const maxCanonicalValue,
+                            std::optional<double> const minCanonicalValue,
+                            std::optional<double> const maxCanonicalValue,
                             double const maxPossibleCanonicalValue) {
-      slider.setPreferredRange(label.getRangeToDisplay(minCanonicalValue, maxCanonicalValue        ));
-      slider.setRange         (label.getRangeToDisplay(1.000            , maxPossibleCanonicalValue));
+      auto const [preferredMin, preferredMax] = rangeOrSliderLimits(minCanonicalValue,
+                                                                    maxCanonicalValue,
+                                                                    densitySliderMin_sg,
+                                                                    maxPossibleCanonicalValue);
+      slider.setPreferredRange(label.getRangeToDisplay(preferredMin       , preferredMax             ));
+      slider.setRange         (label.getRangeToDisplay(densitySliderMin_sg, maxPossibleCanonicalValue));
 
       Measurement::UnitSystem const & displayUnitSystem = label.getDisplayUnitSystem();
       if (displayUnitSystem == Measurement::UnitSystems::density_Plato) {
@@ -250,10 +281,14 @@ namespace {
     */
    void updateColorSlider(RangedSlider & slider,
                           SmartLabel const & label,
-                          double const minCanonicalValue,
-                          double const maxCanonicalValue) {
-      slider.setPreferredRange(label.getRangeToDisplay(minCanonicalValue, maxCanonicalValue));
-      slider.setRange         (label.getRangeToDisplay(colorBarMin_srm  , colorBarMax_srm  ));
+                          std::optional<double> const minCanonicalValue,
+                          std::optional<double> const maxCanonicalValue) {
+      auto const [preferredMin, preferredMax] = rangeOrSliderLimits(minCanonicalValue,
+                                                                    maxCanonicalValue,
+                                                                    colorBarMin_srm,
+                                                                    colorBarMax_srm);
+      slider.setPreferredRange(label.getRangeToDisplay(preferredMin   , preferredMax   ));
+      slider.setRange         (label.getRangeToDisplay(colorBarMin_srm, colorBarMax_srm));
 
       Measurement::UnitSystem const & displayUnitSystem = label.getDisplayUnitSystem();
       slider.setTickMarks(displayUnitSystem == Measurement::UnitSystems::color_StandardReferenceMethod ? 10 : 40, 2);
@@ -1458,7 +1493,7 @@ void MainWindow::setupRanges() {
    styleRangeWidget_abv->setPrecision(1);
    styleRangeWidget_abv->setTickMarks(1, 2);
 
-   styleRangeWidget_ibu->setRange(0.0, 120.0);
+   styleRangeWidget_ibu->setRange(ibuSliderMin, ibuSliderMax);
    styleRangeWidget_ibu->setPrecision(1);
    styleRangeWidget_ibu->setTickMarks(10, 2);
 
@@ -1615,12 +1650,24 @@ void MainWindow::restoreSavedState() {
 void MainWindow::setupTriggers() {
    // Connect actions defined in *.ui files to methods in code
    connect(actionExit                      , &QAction::triggered, this                                      , &QWidget::close                    ); // > File > Exit
-   connect(actionAbout                     , &QAction::triggered, this->pimpl->m_aboutDialog.get()          , &QWidget::show                     ); // > About > About Brewtarget
+   connect(actionAbout                     , &QAction::triggered, this->pimpl->m_aboutDialog.get()          , &QWidget::show                     ); // > About > About Brewken
    connect(actionHelp                      , &QAction::triggered, this->pimpl->m_helpDialog.get()           , &QWidget::show                     ); // > About > Help
 
    connect(actionNewRecipe                 , &QAction::triggered, this                                      , &MainWindow::newRecipe             ); // > File > New Recipe
    connect(actionImportFromXml             , &QAction::triggered, this                                      , &MainWindow::importFiles           ); // > File > Import Recipes
-   connect(actionExportToXml               , &QAction::triggered, this                                      , &MainWindow::exportRecipe          ); // > File > Export Recipes
+   connect(actionExportCurrentRecipe       , &QAction::triggered, this                                      , &MainWindow::exportCurrentRecipe   ); // > File > Export Current Recipe to File
+   connect(actionExportSelected            , &QAction::triggered, this                                      , &MainWindow::exportSelected        ); // > File > Export Selected to File
+   connect(actionExportEverything          , &QAction::triggered, this                                      , &MainWindow::exportEverything      ); // > File > Export Everything to File
+   //
+   // "Export Current Recipe to File" only makes sense if there is a current recipe, and "Export Selected to File" only
+   // makes sense if something is selected in one of the trees
+   //
+   connect(menuFile, &QMenu::aboutToShow, this, [this]() {
+      this->actionExportCurrentRecipe->setEnabled(this->pimpl->m_recipeObs != nullptr);
+      TreeView const * activeTreeView = this->getActiveTreeView();
+      this->actionExportSelected->setEnabled(activeTreeView &&
+                                             activeTreeView->selectionModel()->hasSelection());
+   });
    connect(actionCopySelected              , &QAction::triggered, this                                      , &MainWindow::copySelected          ); // > Edit > Copy Selected
    connect(actionUndo                      , &QAction::triggered, this                                      , &MainWindow::editUndo              ); // > Edit > Undo
    connect(actionRedo                      , &QAction::triggered, this                                      , &MainWindow::editRedo              ); // > Edit > Redo
@@ -1646,10 +1693,11 @@ void MainWindow::setupTriggers() {
    connect(actionHydrometer_Temp_Adjustment, &QAction::triggered, this->pimpl->m_hydrometerTool.get()       , &QWidget::show                     ); // > Tools > Hydrometer Temp Adjustment
    connect(actionAlcohol_Percentage_Tool   , &QAction::triggered, this->pimpl->m_alcoholTool.get()          , &QWidget::show                     ); // > Tools > Alcohol
    connect(actionOriginalGravityCorrectionTool, &QAction::triggered, this->pimpl->m_ogCorrectionTool.get()  , &QWidget::show                     ); // > Tools > Original Gravity Correction Tool
-   // > Tools > Priming Calculator.  We start from the packaged volume of the current recipe, if there is one.
+   // > Tools > Priming Calculator.  We start from the volume, carbonation, OG and FG of the current recipe, if there
+   // is one.
    connect(actionPriming_Calculator, &QAction::triggered, this, [this]() {
-      if (this->pimpl->m_recipeObs && this->pimpl->m_recipeObs->packagedVolume_l() > 0.0) {
-         this->pimpl->m_primingDialog->setBeerVolume_l(this->pimpl->m_recipeObs->packagedVolume_l());
+      if (this->pimpl->m_recipeObs) {
+         this->pimpl->m_primingDialog->setFromRecipe(*this->pimpl->m_recipeObs);
       }
       this->pimpl->m_primingDialog->show();
    });
@@ -2026,22 +2074,25 @@ void MainWindow::showChanges(QMetaProperty* prop) {
    else
       lineEdit_calcBatchSize->setStyleSheet(this->pimpl->highSS);
 
-   if( 0.95*this->pimpl->m_recipeObs->boilSize_l() <= this->pimpl->m_recipeObs->boilVolume_l() && this->pimpl->m_recipeObs->boilVolume_l() <= 1.05*this->pimpl->m_recipeObs->boilSize_l() )
+   double const plannedBoilSize_l          = this->pimpl->m_recipeObs->boilSize_l();
+   double const calculatedPreBoilVolume_l = this->pimpl->m_recipeObs->calculatedPreBoilVolume_l();
+   if (0.95 * plannedBoilSize_l <= calculatedPreBoilVolume_l && calculatedPreBoilVolume_l <= 1.05 * plannedBoilSize_l) {
       lineEdit_calcBoilSize->setStyleSheet(this->pimpl->goodSS);
-   else if( this->pimpl->m_recipeObs->boilVolume_l() < 0.95* this->pimpl->m_recipeObs->boilSize_l() )
+   } else if (calculatedPreBoilVolume_l < 0.95 * plannedBoilSize_l) {
       lineEdit_calcBoilSize->setStyleSheet(this->pimpl->lowSS);
-   else
+   } else {
       lineEdit_calcBoilSize->setStyleSheet(this->pimpl->highSS);
+   }
 */
 
    auto const style = this->pimpl->m_recipeObs->style();
    if (style) {
-      updateDensitySlider(*this->styleRangeWidget_og, *this->label_og, style->ogMin(), style->ogMax(), 1.120);
+      updateDensitySlider(*this->styleRangeWidget_og, *this->label_og, style->ogMin(), style->ogMax(), ogSliderMax_sg);
    }
    this->styleRangeWidget_og->setValue(this->label_og->getAmountToDisplay(this->pimpl->m_recipeObs->og()));
 
    if (style) {
-      updateDensitySlider(*this->styleRangeWidget_fg, *this->label_fg, style->fgMin(), style->fgMax(), 1.030);
+      updateDensitySlider(*this->styleRangeWidget_fg, *this->label_fg, style->fgMin(), style->fgMax(), fgSliderMax_sg);
    }
    this->styleRangeWidget_fg->setValue(this->label_fg->getAmountToDisplay(this->pimpl->m_recipeObs->fg()));
 
@@ -2118,15 +2169,26 @@ void MainWindow::displayRangesEtcForCurrentRecipeStyle() {
 
    auto const style = this->pimpl->m_recipeObs->style();
    if (style) {
-      this->styleRangeWidget_og->setPreferredRange(this->label_og->getRangeToDisplay(style->ogMin(), style->ogMax()));
+      //
+      // If min and/or max of a range is not set on the Style, then use some sensible outer limit(s).  See comment in
+      // rangeOrSliderLimits.
+      //
+      auto const [ogMin, ogMax] =
+         rangeOrSliderLimits(style->ogMin(), style->ogMax(), densitySliderMin_sg, ogSliderMax_sg);
+      this->styleRangeWidget_og->setPreferredRange(this->label_og->getRangeToDisplay(ogMin, ogMax));
 
-      this->styleRangeWidget_fg->setPreferredRange(this->label_fg->getRangeToDisplay(style->ogMin(), style->ogMax()));
+      auto const [fgMin, fgMax] =
+         rangeOrSliderLimits(style->fgMin(), style->fgMax(), densitySliderMin_sg, fgSliderMax_sg);
+      this->styleRangeWidget_fg->setPreferredRange(this->label_fg->getRangeToDisplay(fgMin, fgMax));
 
-      // If min and/or max ABV is not set on the Style, then use some sensible outer limit(s)
       this->styleRangeWidget_abv->setPreferredRange(style->abvMin_pct().value_or(0.0), style->abvMax_pct().value_or(50.0));
-      this->styleRangeWidget_ibu->setPreferredRange(style->ibuMin(), style->ibuMax());
-      this->styleRangeWidget_srm->setPreferredRange(this->label_color->getRangeToDisplay(style->colorMin_srm(),
-                                                                                           style->colorMax_srm()));
+      this->styleRangeWidget_ibu->setPreferredRange(
+         rangeOrSliderLimits(style->ibuMin(), style->ibuMax(), ibuSliderMin, ibuSliderMax)
+      );
+
+      auto const [colorMin, colorMax] =
+         rangeOrSliderLimits(style->colorMin_srm(), style->colorMax_srm(), colorBarMin_srm, colorBarMax_srm);
+      this->styleRangeWidget_srm->setPreferredRange(this->label_color->getRangeToDisplay(colorMin, colorMax));
    }
 
    return;
@@ -2586,23 +2648,80 @@ template<>       Yeast::CatalogClass & MainWindow::getCatalog<      Yeast>() con
 template<> StockWindow & MainWindow::getWindow<StockWindow>() const { return *this->pimpl->m_stockWindow; }
 
 
-/**
- * This is akin to a special case of MainWindow::exportSelected()
- */
-void MainWindow::exportRecipe() {
+namespace {
+   /**
+    * \brief Get everything of a given type that has not been deleted, for \c MainWindow::exportEverything
+    */
+   template<class NE>
+   QList<NE const *> allNotDeleted() {
+      QList<NE const *> result;
+      for (auto const & item : ObjectStoreWrapper::getAll<NE>()) {
+         if (!item->deleted()) {
+            result.append(item.get());
+         }
+      }
+      return result;
+   }
+}
+
+void MainWindow::exportCurrentRecipe() {
    if (!this->pimpl->m_recipeObs) {
+      // Normally the menu item is disabled in this case, but this is belt-and-braces
       return;
    }
 
    QList<Recipe const *> recipes;
    recipes.append(this->pimpl->m_recipeObs);
 
+   // "/" means we keep the recipe's full folder path
    bool const exportResult = ImportExport::exportToFile(QString{"/"}, recipes);
-   if (exportResult) {
-      this->updateStatus(tr("Wrote recipe to file"));
-   } else {
-      this->updateStatus(tr("Error writing recipe to file"));
+   this->updateStatus(exportResult ? tr("Wrote recipe to file") : tr("Error writing recipe to file"));
+   return;
+}
+
+void MainWindow::exportEverything() {
+   QList<Recipe                   const *> const recipes                   = allNotDeleted<Recipe                  >();
+   QList<Equipment                const *> const equipments                = allNotDeleted<Equipment               >();
+   QList<Fermentable              const *> const fermentables              = allNotDeleted<Fermentable             >();
+   QList<Hop                      const *> const hops                      = allNotDeleted<Hop                     >();
+   QList<Misc                     const *> const miscs                     = allNotDeleted<Misc                    >();
+   QList<Style                    const *> const styles                    = allNotDeleted<Style                   >();
+   QList<Water                    const *> const waters                    = allNotDeleted<Water                   >();
+   QList<Yeast                    const *> const yeasts                    = allNotDeleted<Yeast                   >();
+   QList<Mash                     const *> const mashes                    = allNotDeleted<Mash                    >();
+   QList<Boil                     const *> const boils                     = allNotDeleted<Boil                    >();
+   QList<Fermentation             const *> const fermentations             = allNotDeleted<Fermentation            >();
+   QList<StockPurchaseFermentable const *> const stockPurchaseFermentables = allNotDeleted<StockPurchaseFermentable>();
+   QList<StockPurchaseHop         const *> const stockPurchaseHops         = allNotDeleted<StockPurchaseHop        >();
+   QList<StockPurchaseMisc        const *> const stockPurchaseMiscs        = allNotDeleted<StockPurchaseMisc       >();
+   QList<StockPurchaseYeast       const *> const stockPurchaseYeasts       = allNotDeleted<StockPurchaseYeast      >();
+
+   ImportExport::Lists const exportLists{
+      .recipes                   = &recipes                  ,
+      .equipments                = &equipments               ,
+      .fermentables              = &fermentables             ,
+      .hops                      = &hops                     ,
+      .miscs                     = &miscs                    ,
+      .styles                    = &styles                   ,
+      .waters                    = &waters                   ,
+      .yeasts                    = &yeasts                   ,
+      .mashes                    = &mashes                   ,
+      .boils                     = &boils                    ,
+      .fermentations             = &fermentations            ,
+      .stockPurchaseFermentables = &stockPurchaseFermentables,
+      .stockPurchaseHops         = &stockPurchaseHops        ,
+      .stockPurchaseMiscs        = &stockPurchaseMiscs       ,
+      .stockPurchaseYeasts       = &stockPurchaseYeasts      ,
+   };
+   if (!exportLists.hasNonStockItems() && !exportLists.hasStockPurchases()) {
+      QMessageBox msgBox{QMessageBox::Information, tr("Nothing to export"), tr("There is nothing to export")};
+      msgBox.exec();
+      return;
    }
+
+   // "/" means we keep the full folder path of everything we export
+   bool const exportResult = ImportExport::exportToFile(QString{"/"}, exportLists);
+   this->updateStatus(exportResult ? tr("Wrote everything to file") : tr("Error writing to file"));
    return;
 }
 
@@ -2657,14 +2776,19 @@ void MainWindow::editHopOfSelectedHopAddition                () { this->pimpl-> 
 void MainWindow::editYeastOfSelectedYeastAddition            () { this->pimpl->      m_yeastAdditionsVeriTable.editSelected(); return; }
 
 std::shared_ptr<Recipe>  MainWindow::newRecipe() {
-   QString const name = QInputDialog::getText(this, tr("Recipe name"), tr("Recipe name:"));
-   if (name.isEmpty()) {
+   std::optional<NewRecipeChoices> const choices = NewRecipeDialog::ask(this);
+   if (!choices) {
       return nullptr;
    }
-   return this->createRecipe(name);
+   return this->createRecipe(*choices);
 }
 
 std::shared_ptr<Recipe> MainWindow::createRecipe(QString const & name) {
+   return this->createRecipe(NewRecipeChoices{.name = name});
+}
+
+std::shared_ptr<Recipe> MainWindow::createRecipe(NewRecipeChoices const & choices) {
+   QString const & name = choices.name;
    std::shared_ptr<Recipe> newRec = std::make_shared<Recipe>(name);
 
    // bad things happened -- let somebody know
@@ -2677,35 +2801,67 @@ std::shared_ptr<Recipe> MainWindow::createRecipe(QString const & name) {
    ObjectStoreWrapper::insert(newRec);
 
    //
-   // .:TODO:. For the moment, we still assume that every Recipe has a Boil and a Fermentation.  Also, for the moment,
-   // we also create a new boil and fermentation for every Recipe.  In time, I'd like to extend the UI so that, when you
-   // input the name for your new Recipe, you also select Mash, Boil, Fermentation (all either from "List of existing"
-   // or "Make new").
+   // .:TODO:. For the moment, we still assume that every Recipe has a Boil and a Fermentation, so the user can choose
+   // an existing one or have us create a new one, but not have none.
    //
-   std::shared_ptr<Boil> newBoil = std::make_shared<Boil>(tr("Automatically-created Boil for %1").arg(name));
-   // NB: Recipe::setBoil will ensure Boil is stored in the database
-   newRec->setBoil(newBoil);
-   // Since we're auto-creating a Boil, it might as well start out with the "standard" profile
-   newBoil->ensureStandardProfile();
+   // If we create the boil, we also set its sizes etc below.  If the user chose an existing one, we leave it alone, as
+   // other recipes might be using it.
+   //
+   std::shared_ptr<Boil> newBoil = nullptr;
+   if (choices.boil) {
+      newRec->setBoil(choices.boil);
+   } else {
+      newBoil = std::make_shared<Boil>(tr("Automatically-created Boil for %1").arg(name));
+      // NB: Recipe::setBoil will ensure Boil is stored in the database
+      newRec->setBoil(newBoil);
+      // Since we're auto-creating a Boil, it might as well start out with the "standard" profile
+      newBoil->ensureStandardProfile();
+   }
 
-   std::shared_ptr<Fermentation> newFermentation =
-      std::make_shared<Fermentation>(tr("Automatically-created Fermentation for %1").arg(name));
-   // NB: Recipe::setFermentation will ensure Fermentation is stored in the database
-   newRec->setFermentation(newFermentation);
+   if (choices.fermentation) {
+      newRec->setFermentation(choices.fermentation);
+   } else {
+      std::shared_ptr<Fermentation> newFermentation =
+         std::make_shared<Fermentation>(tr("Automatically-created Fermentation for %1").arg(name));
+      // NB: Recipe::setFermentation will ensure Fermentation is stored in the database
+      newRec->setFermentation(newFermentation);
+      //
+      // As with the Boil, we give the new Fermentation a minimal profile -- in this case a single primary fermentation
+      // step -- which the user can then edit.  This is the same thing the database migration does for older Recipes
+      // ("we assume everything has a primary fermentation").  Apart from anything else, a Fermentation must have at
+      // least one step in dotBeer (and BeerJSON), so a new Recipe would otherwise not be exportable until the user had
+      // added one.
+      //
+      newFermentation->add(std::make_shared<FermentationStep>(tr("Primary fermentation for %1").arg(name)));
+   }
+
    //
-   // As with the Boil, we give the new Fermentation a minimal profile -- in this case a single primary fermentation
-   // step -- which the user can then edit.  This is the same thing the database migration does for older Recipes ("we
-   // assume everything has a primary fermentation").  Apart from anything else, a Fermentation must have at least one
-   // step in dotBeer (and BeerJSON), so a new Recipe would otherwise not be exportable until the user had added one.
+   // If the user chose an existing mash, use it.  (If they asked for a new mash, we create it at the end, once this is
+   // the current recipe -- see below.)
    //
-   newFermentation->add(std::make_shared<FermentationStep>(tr("Primary fermentation for %1").arg(name)));
+   if (!choices.createMash && choices.mash) {
+      std::shared_ptr<Mash> mash = choices.mash;
+      //
+      // As in setForRecipe<Mash>, a mash that adjusts automatically to the recipe that uses it (see Mash::autoAdjust)
+      // can't be shared with another recipe.  Here, we don't ask, because the user has just chosen the mash for a new
+      // recipe, so there is nothing else sensible to do other than use a copy.
+      //
+      if (mash->keptInSync() && !RecipeUtils::recipesUsing(*mash).isEmpty()) {
+         std::shared_ptr<Mash> copy = ObjectStoreWrapper::insertCopyOf(*mash);
+         copy->setName(Mash::tr("%1 (copy for %2)").arg(mash->name(), name));
+         mash = copy;
+      }
+      newRec->setMash(mash);
+   }
 
    // Set the following stuff so everything appears nice
    // and the calculations don't divide by zero... things like that.
    newRec ->setBatchSize_l   (PersistentSettings::value_ck(PersistentSettings::Names::defaultBatchSize_l   , Recipe::default_batchSize_l).toDouble());
-   newBoil->setPreBoilSize_l (PersistentSettings::value_ck(PersistentSettings::Names::defaultPreBoilSize_l , Boil::default_preBoilSize_l).toDouble());
    newRec ->setEfficiency_pct(PersistentSettings::value_ck(PersistentSettings::Names::defaultEfficiency_pct, Recipe::default_efficiency_pct).toDouble());
-   newBoil->setBoilTime_mins (PersistentSettings::value_ck(PersistentSettings::Names::defaultBoilTime_mins , Boil::default_boilTime_mins).toDouble());
+   if (newBoil) {
+      newBoil->setPreBoilSize_l (PersistentSettings::value_ck(PersistentSettings::Names::defaultPreBoilSize_l , Boil::default_preBoilSize_l).toDouble());
+      newBoil->setBoilTime_mins (PersistentSettings::value_ck(PersistentSettings::Names::defaultBoilTime_mins , Boil::default_boilTime_mins).toDouble());
+   }
 
    // We need a valid key, so insert the recipe before we add equipment
    if (QVariant const defEquipKey = PersistentSettings::value_ck(PersistentSettings::Names::defaultEquipmentKey, -1);
@@ -2714,19 +2870,31 @@ std::shared_ptr<Recipe> MainWindow::createRecipe(QString const & name) {
       // database
       if (auto const equipment = ObjectStoreWrapper::getById<Equipment>(defEquipKey.toInt())) {
          newRec->setBatchSize_l( equipment->fvBatchSize_l() );
-         newBoil->setPreBoilSize_l( equipment->defaultPreBoilSize_l(newBoil->boilTime_mins()) );
+         if (newBoil) {
+            newBoil->setPreBoilSize_l( equipment->defaultPreBoilSize_l(newBoil->boilTime_mins()) );
+         }
          newRec->setEquipment(equipment);
       }
    }
 
    this->setTreeSelection(treeView_recipe->findElement(newRec.get()));
    this->setRecipe(newRec.get());
+
+   //
+   // Now that the new recipe is the current one, if the user asked for a new mash, we open the mash editor in the same
+   // way as if they had clicked "Edit mash" on a recipe without a mash.  This means the user can add steps to the new
+   // mash straight away, and that it only gets added to the recipe if they click Save.
+   //
+   if (choices.createMash) {
+      this->editRecipeMash();
+   }
+
    return newRec;
 }
 
 std::shared_ptr<Recipe> MainWindow::newRecipeInFolder(Folder<Recipe> const * folder) {
    auto newRec = this->newRecipe();
-   // newRec will be null if the user cancelled when asked for the recipe name
+   // newRec will be null if the user cancelled the new recipe dialog
    if (newRec) {
       newRec->setContainedInFolder(folder);
    }
@@ -2932,124 +3100,21 @@ void MainWindow::copySelected() const {
 }
 
 void MainWindow::exportSelected() const {
-   TreeView * activeTreeView = this->getActiveTreeView();
-   if (!activeTreeView) {
-      qDebug() << Q_FUNC_INFO << "No active tree so can't get a selection";
-      return;
-   }
-
-   QModelIndexList selected = activeTreeView->selectionModel()->selectedRows();
-   if (selected.count() == 0) {
+   //
+   // We just do the same as "Export" on the active tree's context menu, which knows how to handle folders, secondary
+   // items (eg brew logs) etc.
+   //
+   TreeView const * activeTreeView = this->getActiveTreeView();
+   if (!activeTreeView || !activeTreeView->selectionModel()->hasSelection()) {
+      // Normally the menu item is disabled in this case, but this is belt-and-braces
       qDebug() << Q_FUNC_INFO << "Nothing selected, so nothing to export";
-      return;
-   }
-
-   //
-   // I think the way that UI works at the moment, we're only going to get one type of thing selected at a time.
-   // Nevertheless, if this were to change in future, there is no inherent reason not to be able to export different
-   // types of things at the same time.
-   //
-   // We therefore gather all the selected things together so that we write out all the Hops together, all the Styles
-   // together and so on, because BeerXML wants them all in group tags (<HOPS>...</HOPS>, etc).
-   //
-   QList<Equipment   const *> equipments;
-   QList<Fermentable const *> fermentables;
-   QList<Hop         const *> hops;
-   QList<Misc        const *> miscs;
-   QList<Recipe      const *> recipes;
-   QList<Style       const *> styles;
-   QList<Water       const *> waters;
-   QList<Yeast       const *> yeasts;
-
-   int count = 0;
-   for (auto & selection : selected) {
-
-      // This is all a bit clunky, but extending the trees to include mashes, boils and fermentations mean it's going to
-      // be rewritten soon
-      TreeNode const * node = activeTreeView->treeNode(selection);
-      if (!node) {
-         qWarning() << Q_FUNC_INFO << "No node at index" << selection;
-      } else {
-         QString const nodeClass = node->className();
-         if (nodeClass == Recipe::staticMetaObject.className()) {
-            auto item = treeView_recipe->getItem<Recipe>(selection);
-            if (item) {
-               recipes.append(item.get());
-               ++count;
-            }
-         } else if (nodeClass == Equipment::staticMetaObject.className()) {
-            auto item = treeView_equipment->getItem<Equipment>(selection);
-            if (item) {
-               equipments.append(item.get());
-               ++count;
-            }
-         } else if (nodeClass == Fermentable::staticMetaObject.className()) {
-            auto item = treeView_fermentable->getItem<Fermentable>(selection);
-            if (item) {
-               fermentables.append(item.get());
-               ++count;
-            }
-         } else if (nodeClass == Hop::staticMetaObject.className()) {
-            auto item = treeView_hop->getItem<Hop>(selection);
-            if (item) {
-               hops.append(item.get());
-               ++count;
-            }
-         } else if (nodeClass == Misc::staticMetaObject.className()) {
-            auto item = treeView_misc->getItem<Misc>(selection);
-            if (item) {
-               miscs.append(item.get());
-               ++count;
-            }
-         } else if (nodeClass == Style::staticMetaObject.className()) {
-            auto item = treeView_style->getItem<Style>(selection);
-            if (item) {
-               styles.append(item.get());
-               ++count;
-            }
-         } else if (nodeClass == Water::staticMetaObject.className()) {
-            auto item = treeView_water->getItem<Water>(selection);
-            if (item) {
-               waters.append(item.get());
-               ++count;
-            }
-         } else if (nodeClass == Yeast::staticMetaObject.className()) {
-            auto item = treeView_yeast->getItem<Yeast>(selection);
-            if (item) {
-               yeasts.append(item.get());
-               ++count;
-            }
-         } else if (nodeClass.startsWith("Folder<")) {
-            qDebug() << Q_FUNC_INFO << "Can't export selected Folder to XML as BeerXML does not support it";
-         } else if (nodeClass == BrewLog::staticMetaObject.className()) {
-            qDebug() << Q_FUNC_INFO << "Can't export selected BrewLog to XML as BeerXML does not support it";
-         } else {
-            // This shouldn't happen, because we should explicitly cover all the types above
-            qWarning() << Q_FUNC_INFO << "Don't know how to export TreeNode type" << nodeClass;
-         }
-      }
-   }
-
-   if (0 == count) {
-      qDebug() << Q_FUNC_INFO << "Nothing selected was exportable to XML";
-      QMessageBox msgBox{QMessageBox::Critical,
+      QMessageBox msgBox{QMessageBox::Information,
                          tr("Nothing to export"),
-                         tr("None of the selected items is exportable")};
+                         tr("Select one or more items in one of the trees on the left to export them")};
       msgBox.exec();
       return;
    }
-
-   ImportExport::Lists exportLists;
-   exportLists.equipments   = &equipments  ;
-   exportLists.fermentables = &fermentables;
-   exportLists.hops         = &hops        ;
-   exportLists.miscs        = &miscs       ;
-   exportLists.recipes      = &recipes     ;
-   exportLists.styles       = &styles      ;
-   exportLists.waters       = &waters      ;
-   exportLists.yeasts       = &yeasts      ;
-
-   ImportExport::exportToFile(QString{"/"}, exportLists);
+   activeTreeView->exportSelected();
    return;
 }
 
@@ -3065,8 +3130,14 @@ void MainWindow::showPitchDialog() {
    if (this->pimpl->m_recipeObs) {
       this->pimpl->m_pitchDialog->setWortVolume_l( this->pimpl->m_recipeObs->finalVolume_l() );
       this->pimpl->m_pitchDialog->setWortDensity( this->pimpl->m_recipeObs->og() );
-      this->pimpl->m_pitchDialog->calculate();
+      // Pitch rate is about the yeast for fermentation, not any souring culture pitched in the mash or kettle
+      auto const yeastAdditions = this->pimpl->m_recipeObs->fermentingYeastAdditions();
+      this->pimpl->m_pitchDialog->setRecipeYeast(yeastAdditions.isEmpty() ? nullptr : yeastAdditions.first().get(),
+                                                 yeastAdditions.size());
+   } else {
+      this->pimpl->m_pitchDialog->setRecipeYeast(nullptr, 0);
    }
+   this->pimpl->m_pitchDialog->calculate();
 
    this->pimpl->m_pitchDialog->show();
    return;

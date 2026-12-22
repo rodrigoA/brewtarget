@@ -18,6 +18,7 @@
 #define SERIALIZATION_IMPORTEXPORT_H
 #pragma once
 
+#include <functional>
 #include <optional>
 
 #include <QList>
@@ -27,6 +28,10 @@ class Fermentable;
 class Hop;
 class Misc;
 class Recipe;
+class StockPurchaseFermentable;
+class StockPurchaseHop;
+class StockPurchaseMisc;
+class StockPurchaseYeast;
 class Style;
 class Water;
 class Yeast;
@@ -50,6 +55,38 @@ namespace ImportExport {
       QList<Mash         const *> const * mashes        = nullptr;
       QList<Boil         const *> const * boils         = nullptr;
       QList<Fermentation const *> const * fermentations = nullptr;
+      //
+      // Stock purchases can only be exported to dotBeer.  When they are, the ingredient that each one is for is also
+      // exported, as the stock purchase refers to it.  (In contrast, exporting an ingredient does not export its stock
+      // purchases.)
+      //
+      QList<StockPurchaseFermentable const *> const * stockPurchaseFermentables = nullptr;
+      QList<StockPurchaseHop         const *> const * stockPurchaseHops         = nullptr;
+      QList<StockPurchaseMisc        const *> const * stockPurchaseMiscs        = nullptr;
+      QList<StockPurchaseYeast       const *> const * stockPurchaseYeasts       = nullptr;
+
+      //! \brief True if any of the lists other than the stock purchase ones is non-empty
+      bool hasNonStockItems() const {
+         return (this->recipes       && !this->recipes      ->isEmpty()) ||
+                (this->equipments    && !this->equipments   ->isEmpty()) ||
+                (this->fermentables  && !this->fermentables ->isEmpty()) ||
+                (this->hops          && !this->hops         ->isEmpty()) ||
+                (this->miscs         && !this->miscs        ->isEmpty()) ||
+                (this->styles        && !this->styles       ->isEmpty()) ||
+                (this->waters        && !this->waters       ->isEmpty()) ||
+                (this->yeasts        && !this->yeasts       ->isEmpty()) ||
+                (this->mashes        && !this->mashes       ->isEmpty()) ||
+                (this->boils         && !this->boils        ->isEmpty()) ||
+                (this->fermentations && !this->fermentations->isEmpty());
+      }
+
+      //! \brief True if any of the stock purchase lists is non-empty
+      bool hasStockPurchases() const {
+         return (this->stockPurchaseFermentables && !this->stockPurchaseFermentables->isEmpty()) ||
+                (this->stockPurchaseHops         && !this->stockPurchaseHops        ->isEmpty()) ||
+                (this->stockPurchaseMiscs        && !this->stockPurchaseMiscs       ->isEmpty()) ||
+                (this->stockPurchaseYeasts       && !this->stockPurchaseYeasts      ->isEmpty());
+      }
    };
 
    /**
@@ -69,6 +106,22 @@ namespace ImportExport {
    bool importFromFiles(QString const & targetFolderPath, std::optional<QStringList> inputFiles = std::nullopt);
 
    /**
+    * \brief Common wrapper for importing from one file, used by \c DotBeer::import, \c BeerJson::import and
+    *        \c BeerXML::importFromXML.
+    *
+    *        During importation, we do not want automatic versioning turned on because, during the process of reading in
+    *        a Recipe, we'll end up creating load of versions of it.  We also show a "busy" cursor while we're doing the
+    *        import as, for large imports, processing can take a few seconds or so.  Both are undone (even if an
+    *        exception is thrown) before this function returns.
+    *
+    * \param loadFunction Does the actual work of reading in the file.  Should return \c true if succeeded, \c false
+    *                     otherwise.
+    *
+    * \return Whatever \c loadFunction returned
+    */
+   bool runImport(std::function<bool()> const & loadFunction);
+
+   /**
     * \brief Export recipes, hops, equipment, etc to a BeerXML or BeerJSON file specified by the user
     *        (We'll work out whether it's BeerXML or BeerJSON based on the filename extension, so doesn't need to be
     *        specified in advance.)
@@ -84,7 +137,10 @@ namespace ImportExport {
     *                       If this is not a prefix for an object's folder path, then that folder path is written as is.
     *                       (Eg, if a Fermentable is in folder /ding/dang/dong, and baseFolderPath is set to "/foo/bar"
     *                       then the dotBeer folder_path property will be written as "ding/dang/dong".)
-    * \param exportLists
+    * \param exportLists If this contains only stock purchases, the user is only offered dotBeer as an output format, as
+    *                    neither BeerJSON nor BeerXML supports stock purchases.  If it contains stock purchases and other
+    *                    things, then all three formats are offered, and, for BeerJSON and BeerXML, the stock purchases
+    *                    are left out (and the user is told so).
     *
     * \return \c true if succeeded, \c false otherwise
     */

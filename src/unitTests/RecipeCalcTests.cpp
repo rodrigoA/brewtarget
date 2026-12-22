@@ -3,7 +3,7 @@
  *   • Mattias Måhl <mattias@kejsarsten.com>
  *   • Matt Young <mfsy@yahoo.com>
  *   • Philip Greggory Lee <rocketman768@gmail.com>
- *   • Rodrigo F A <rodrigoandriollo@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -19,6 +19,7 @@
 #include "unitTests/RecipeCalcTests.h"
 
 #include <cmath>
+#include <limits>
 #include <numbers> // For std::numbers::pi
 #include <optional>
 #include <tuple>
@@ -185,7 +186,8 @@ void RecipeCalcTests::recipeCalcTest_allGrain() {
       / rec->batchSize_l();
 
    // Verify calculated recipe parameters within some tolerance.
-   QVERIFY2( fuzzyComp(rec->boilVolume_l(),  rec->boil()->preBoilSize_l().value_or(0.0),  0.1),     "Wrong boil volume calculation" );
+   QVERIFY2(fuzzyComp(rec->calculatedPreBoilVolume_l(), rec->boil()->preBoilSize_l().value_or(0.0), 0.1),
+            "Wrong boil volume calculation");
    QVERIFY2( fuzzyComp(rec->finalVolume_l(), rec->batchSize_l(), 0.1),     "Wrong final volume calculation" );
    QVERIFY2( fuzzyComp(rec->og(),            og,                 0.002),   "Wrong OG calculation" );
    QVERIFY2( fuzzyComp(rec->IBU(),           ibus,               5.0),     "Wrong IBU calculation" );
@@ -260,8 +262,10 @@ void RecipeCalcTests::postBoilLossOgTest() {
    recLoss->setMash(singleConversion);
 
    // Verify we hit the right boil/final volumes (that the test is sane)
-   QVERIFY2(fuzzyComp(recNoLoss->boilVolume_l(),  *recNoLoss->nonOptBoil()->preBoilSize_l(), 0.1), "Wrong boil volume calculation (recNoLoss)");
-   QVERIFY2(fuzzyComp(  recLoss->boilVolume_l(),    *recLoss->nonOptBoil()->preBoilSize_l(), 0.1), "Wrong boil volume calculation (recLoss)"  );
+   QVERIFY2(fuzzyComp(recNoLoss->calculatedPreBoilVolume_l(), *recNoLoss->nonOptBoil()->preBoilSize_l(), 0.1),
+            "Wrong boil volume calculation (recNoLoss)");
+   QVERIFY2(fuzzyComp(recLoss->calculatedPreBoilVolume_l(), *recLoss->nonOptBoil()->preBoilSize_l(), 0.1),
+            "Wrong boil volume calculation (recLoss)");
    QVERIFY2(fuzzyComp(recNoLoss->finalVolume_l(), recNoLoss->batchSize_l(), 0.1), "Wrong final volume calculation (recNoLoss)");
    QVERIFY2(fuzzyComp(  recLoss->finalVolume_l(),   recLoss->batchSize_l(), 0.1), "Wrong final volume calculation (recLoss)"  );
 
@@ -367,7 +371,9 @@ void RecipeCalcTests::testBoilAdditionTiming() {
    QStringList summary;
    int flameoutIndex = -1;
    for (int ii = 0; ii < instructions.size(); ++ii) {
-      summary.append(QString("%1 (%2)").arg(instructions[ii]->name()).arg(instructions[ii]->interval_mins()));
+      summary.append(
+         QString("%1 (%2)").arg(instructions[ii]->name()).arg(instructions[ii]->interval_mins().value_or(-1.0))
+      );
       if (instructions[ii]->name() == Recipe::tr("Flameout")) {
          flameoutIndex = ii;
       }
@@ -376,15 +382,15 @@ void RecipeCalcTests::testBoilAdditionTiming() {
    QVERIFY2(flameoutIndex >= 0, "No flameout instruction");
    QVERIFY(flameoutIndex + 3 < instructions.size());
    // Post-boil additions sorted by time remaining: whirlpool start (30 mins), whirlpool 20, BeerXML aroma 15
-   QVERIFY2(fuzzyComp(instructions[flameoutIndex + 1]->interval_mins(), 30.0, 0.001), "Wrong post-boil step-start addition");
-   QVERIFY2(fuzzyComp(instructions[flameoutIndex + 2]->interval_mins(), 20.0, 0.001), "Wrong whirlpool addition");
-   QVERIFY2(fuzzyComp(instructions[flameoutIndex + 3]->interval_mins(), 15.0, 0.001), "Wrong aroma addition");
+   QVERIFY2(fuzzyComp(instructions[flameoutIndex + 1]->interval_mins().value_or(0.0), 30.0, 0.001), "Wrong post-boil step-start addition");
+   QVERIFY2(fuzzyComp(instructions[flameoutIndex + 2]->interval_mins().value_or(0.0), 20.0, 0.001), "Wrong whirlpool addition");
+   QVERIFY2(fuzzyComp(instructions[flameoutIndex + 3]->interval_mins().value_or(0.0), 15.0, 0.001), "Wrong aroma addition");
    // Before flameout, the 15 minute addition with no step should come after the 20 minute one, and nothing should have
    // the bogus durations we used to calculate (60 - (30 - 20) = 50 for the whirlpool addition).
    int boil20Index = -1;
    int noStep15Index = -1;
    for (int ii = 0; ii < flameoutIndex; ++ii) {
-      double const interval = instructions[ii]->interval_mins();
+      double const interval = instructions[ii]->interval_mins().value_or(0.0);
       QVERIFY2(!fuzzyComp(interval, 50.0, 0.001), "Whirlpool addition time treated as boil time");
       if (fuzzyComp(interval, 20.0, 0.001)) { boil20Index   = ii; }
       if (fuzzyComp(interval, 15.0, 0.001)) { noStep15Index = ii; }
@@ -1724,6 +1730,146 @@ void RecipeCalcTests::testInventory() {
    return;
 }
 
+void RecipeCalcTests::testYeastPacketStock() {
+   double const tolerance = 0.0000001;
+   QDate const asOf{2026, 6, 1};
+
+   auto yeast = std::make_shared<Yeast>("Packet Stock US-05");
+   ObjectStoreWrapper::insert(yeast);
+
+   //
+   // Basic conversions
+   //
+   Measurement::Amount const twoPackets{2.0, Measurement::Units::numberOf};
+   QVERIFY(!yeast->convertAmount(twoPackets, Measurement::PhysicalQuantity::Mass));
+   yeast->setPacketSize(Measurement::Amount{11.5, Measurement::Units::grams});
+   std::optional<Measurement::Amount> const twoPacketsAsMass =
+      yeast->convertAmount(twoPackets, Measurement::PhysicalQuantity::Mass);
+   QVERIFY(twoPacketsAsMass);
+   QVERIFY(twoPacketsAsMass->unit == &Measurement::Units::kilograms);
+   QVERIFY(fuzzyComp(twoPacketsAsMass->quantity, 0.023, tolerance));
+   std::optional<Measurement::Amount> const massAsPackets =
+      yeast->convertAmount(Measurement::Amount{46.0, Measurement::Units::grams}, Measurement::PhysicalQuantity::Count);
+   QVERIFY(massAsPackets);
+   QVERIFY(massAsPackets->unit == &Measurement::Units::numberOf);
+   QVERIFY(fuzzyComp(massAsPackets->quantity, 4.0, tolerance));
+   // Packet size is by mass, so we can't convert to or from volume
+   QVERIFY(!yeast->convertAmount(twoPackets, Measurement::PhysicalQuantity::Volume));
+   // Converting to the same physical quantity always works
+   QVERIFY(yeast->convertAmount(Measurement::Amount{0.5, Measurement::Units::liters},
+                                Measurement::PhysicalQuantity::Volume));
+
+   //
+   // Stock: 1 packet, plus 23 g (= 2 packets) measured by mass
+   //
+   auto packetPurchase = std::make_shared<StockPurchaseYeast>();
+   packetPurchase->setIngredient(*yeast);
+   packetPurchase->setAmount(Measurement::Amount{1.0, Measurement::Units::numberOf});
+   packetPurchase->setDateReceived(QDate{2026, 1, 1});
+   ObjectStoreWrapper::insert(packetPurchase);
+   auto massPurchase = std::make_shared<StockPurchaseYeast>();
+   massPurchase->setIngredient(*yeast);
+   massPurchase->setAmount(Measurement::Amount{0.023, Measurement::Units::kilograms});
+   massPurchase->setDateReceived(QDate{2026, 2, 1});
+   ObjectStoreWrapper::insert(massPurchase);
+
+   //
+   // Recipe needs 2 packets, which we have, but only if we count the stock measured by mass
+   //
+   auto recipe = std::make_shared<Recipe>("Packet Stock Test");
+   ObjectStoreWrapper::insert(recipe);
+   auto addition = std::make_shared<RecipeAdditionYeast>(*recipe, *yeast);
+   addition->setQuantity(2.0);
+   addition->setMeasure(Measurement::PhysicalQuantity::Count);
+   recipe->addAddition(addition);
+
+   QList<IngredientRequirement> requirements = IngredientRequirement::calculate<Yeast>(*recipe, 1.0, asOf);
+   QCOMPARE(requirements.size(), 1);
+   QVERIFY(requirements[0].needed.unit == &Measurement::Units::numberOf);
+   QVERIFY(fuzzyComp(requirements[0].stock.total.quantity, 3.0, tolerance));
+   QVERIFY(requirements[0].stockInOtherMeasures.isEmpty());
+   QVERIFY(requirements[0].canCompare());
+   QVERIFY(fuzzyComp(requirements[0].minimumToBuy()->quantity, 0.0, tolerance));
+
+   // Without a packet size, we can't use the stock measured by mass, so we need to buy one packet
+   yeast->setPacketSize(std::nullopt);
+   requirements = IngredientRequirement::calculate<Yeast>(*recipe, 1.0, asOf);
+   QVERIFY(fuzzyComp(requirements[0].stock.total.quantity, 1.0, tolerance));
+   QCOMPARE(requirements[0].stockInOtherMeasures.size(), 1);
+   QVERIFY(!requirements[0].canCompare());
+   yeast->setPacketSize(Measurement::Amount{11.5, Measurement::Units::grams});
+
+   //
+   // Brewing the recipe takes the 1 packet, then the equivalent of 1 packet (11.5 g) from the stock measured by mass
+   //
+   auto brewLog = std::make_shared<BrewLog>(*recipe);
+   ObjectStoreWrapper::insert(brewLog);
+   StockReductionResult const result = StockPurchaseYeast::reduceTotalInventory(*yeast, addition->amount(), *brewLog);
+   QVERIFY(!result.mismatchedStockMeasure);
+   QVERIFY(fuzzyComp(result.notTakenFromStock.quantity, 0.0, tolerance));
+   QVERIFY(fuzzyComp(packetPurchase->amountRemaining().quantity, 0.0   , tolerance));
+   QVERIFY(fuzzyComp(massPurchase  ->amountRemaining().quantity, 0.0115, tolerance));
+
+   //
+   // Brewing again needs 2 packets (23 g), but there's only 11.5 g left, so 1 packet isn't taken from stock
+   //
+   StockReductionResult const result2 = StockPurchaseYeast::reduceTotalInventory(*yeast, addition->amount(), *brewLog);
+   QVERIFY(result2.notTakenFromStock.unit == &Measurement::Units::numberOf);
+   QVERIFY(fuzzyComp(result2.notTakenFromStock.quantity, 1.0, tolerance));
+   QVERIFY(fuzzyComp(massPurchase->amountRemaining().quantity, 0.0, tolerance));
+
+   //
+   // Stock in packets, recipe by mass: 17 g is 1.48 packets, but we can't use part of a packet, so 2 are taken
+   //
+   auto morePackets = std::make_shared<StockPurchaseYeast>();
+   morePackets->setIngredient(*yeast);
+   morePackets->setAmount(Measurement::Amount{5.0, Measurement::Units::numberOf});
+   morePackets->setDateReceived(QDate{2026, 3, 1});
+   ObjectStoreWrapper::insert(morePackets);
+   StockReductionResult const result3 = StockPurchaseYeast::reduceTotalInventory(
+      *yeast, Measurement::Amount{0.017, Measurement::Units::kilograms}, *brewLog
+   );
+   QVERIFY(fuzzyComp(result3.notTakenFromStock.quantity, 0.0, tolerance));
+   QVERIFY(fuzzyComp(morePackets->amountRemaining().quantity, 3.0, tolerance));
+   // Similarly, 1.5 packets in the recipe means 2 packets from stock
+   StockReductionResult const result4 = StockPurchaseYeast::reduceTotalInventory(
+      *yeast, Measurement::Amount{1.5, Measurement::Units::numberOf}, *brewLog
+   );
+   QVERIFY(fuzzyComp(result4.notTakenFromStock.quantity, 0.0, tolerance));
+   QVERIFY(fuzzyComp(morePackets->amountRemaining().quantity, 1.0, tolerance));
+
+   //
+   // Stock check: recipe needs 2.5 packets, and we have 1, so we need to buy 2 (not 1.5)
+   //
+   addition->setQuantity(2.5);
+   requirements = IngredientRequirement::calculate<Yeast>(*recipe, 1.0, asOf);
+   QCOMPARE(requirements.size(), 1);
+   QVERIFY(requirements[0].buyInWholeUnits);
+   QVERIFY(fuzzyComp(requirements[0].stock.total.quantity, 1.0, tolerance));
+   QVERIFY(fuzzyComp(requirements[0].minimumToBuy()->quantity, 2.0, tolerance));
+
+   //
+   // How amounts are shown (eg in the recipe printout).  Packet size is 11.5 g.
+   //
+   QString const twoPacketsText = yeast->displayAmount(Measurement::Amount{2.0, Measurement::Units::numberOf});
+   // NB: Until bt_en.ts has the English plural forms for the new "%n packet(s)" message, we'll get "2 packet(s)"
+   //     rather than "2 packets", so we only check the start of the text
+   QVERIFY2(twoPacketsText.startsWith("2 packet"), qPrintable(twoPacketsText));
+   QVERIFY2(twoPacketsText.contains(" ("), qPrintable(twoPacketsText));
+   // 23 g is exactly 2 packets
+   QString const exactMass = yeast->displayAmount(Measurement::Amount{0.023, Measurement::Units::kilograms});
+   QVERIFY2(exactMass.contains("(2 packet") && !exactMass.contains("="), qPrintable(exactMass));
+   // 17 g is 1.48 packets, so we show what 2 packets would weigh
+   QString const inexactMass = yeast->displayAmount(Measurement::Amount{0.017, Measurement::Units::kilograms});
+   QVERIFY2(inexactMass.contains("(2 packet") && inexactMass.contains(" = "), qPrintable(inexactMass));
+   // Without a packet size, packets are still shown as packets, and mass as mass
+   yeast->setPacketSize(std::nullopt);
+   QVERIFY(yeast->displayAmount(Measurement::Amount{1.0, Measurement::Units::numberOf}).startsWith("1 packet"));
+   QVERIFY(!yeast->displayAmount(Measurement::Amount{0.017, Measurement::Units::kilograms}).contains("packet"));
+
+   return;
+}
+
 void RecipeCalcTests::testStockCheck() {
    //
    // We use our own ingredients here, rather than the shared ones in pimpl, so that stock purchases made in other tests
@@ -1749,7 +1895,7 @@ void RecipeCalcTests::testStockCheck() {
    // Stock
    //
    //    Maris Otter: 1 kg expired + 3 kg OK = 4 kg
-   //    Fuggles:     40 g received + 100 g not marked received = 140 g
+   //    Fuggles:     60 g received, plus 100 g ordered but not yet received
    //    Gypsum:      none
    //    Lactic Acid: 100 g -- ie measured by mass, whereas the recipe will measure it by volume
    //    US-05:       2 packets
@@ -1773,11 +1919,17 @@ void RecipeCalcTests::testStockCheck() {
       *marisOtter, Measurement::Amount{3.0, Measurement::Units::kilograms}, longAgo, futureDate
    );
    makePurchase.template operator()<StockPurchaseHop>(
-      *fuggles, Measurement::Amount{0.040, Measurement::Units::kilograms}, longAgo, futureDate
+      *fuggles, Measurement::Amount{0.060, Measurement::Units::kilograms}, longAgo, futureDate
    );
-   makePurchase.template operator()<StockPurchaseHop>(
-      *fuggles, Measurement::Amount{0.100, Measurement::Units::kilograms}, std::nullopt, futureDate
-   );
+   {
+      // On order: nothing received, and no date received
+      auto hopOrder = makePurchase.template operator()<StockPurchaseHop>(
+         *fuggles, Measurement::Amount{0.0, Measurement::Units::kilograms}, std::nullopt, futureDate
+      );
+      hopOrder->setDateOrdered(asOf.addDays(-7));
+      hopOrder->setAmountOrdered(Measurement::Amount{0.100, Measurement::Units::kilograms});
+      QVERIFY(hopOrder->isOnOrder());
+   }
    makePurchase.template operator()<StockPurchaseMisc>(
       *lacticAcid, Measurement::Amount{0.100, Measurement::Units::kilograms}, longAgo, std::nullopt
    );
@@ -1828,7 +1980,7 @@ void RecipeCalcTests::testStockCheck() {
    QVERIFY(fuzzyComp(malt.needed.quantity           , 4.5, tolerance));
    QVERIFY(fuzzyComp(malt.stock.total.quantity      , 4.0, tolerance));
    QVERIFY(fuzzyComp(malt.stock.expired.quantity    , 1.0, tolerance));
-   QVERIFY(fuzzyComp(malt.stock.notReceived.quantity, 0.0, tolerance));
+   QVERIFY(fuzzyComp(malt.stock.onOrder.quantity, 0.0, tolerance));
    QVERIFY(malt.stockInOtherMeasures.isEmpty());
    QVERIFY(malt.canCompare());
    QVERIFY(malt.minimumToBuy());
@@ -1857,16 +2009,18 @@ void RecipeCalcTests::testStockCheck() {
    QVERIFY(fuzzyComp(fermentablesLastYear[0].stock.expired.quantity, 0.0, tolerance));
 
    //
-   // Hops: three additions totalling 50 g needed; 140 g in stock (of which 100 g not marked received) => buy nothing
+   // Hops: three additions totalling 50 g needed; 60 g in stock (plus 100 g on order, which doesn't count) => buy
+   // nothing
    //
    QList<IngredientRequirement> const hops = IngredientRequirement::calculate<Hop>(*recipe, 1.0, asOf);
    QCOMPARE(hops.size(), 1);
    IngredientRequirement const & hop = hops[0];
    QVERIFY(hop.ingredient == fuggles.get());
    QVERIFY(fuzzyComp(hop.needed.quantity           , 0.050, tolerance));
-   QVERIFY(fuzzyComp(hop.stock.total.quantity      , 0.140, tolerance));
-   QVERIFY(fuzzyComp(hop.stock.expired.quantity    , 0.0  , tolerance));
-   QVERIFY(fuzzyComp(hop.stock.notReceived.quantity, 0.100, tolerance));
+   QVERIFY(fuzzyComp(hop.stock.total.quantity  , 0.060, tolerance));
+   QVERIFY(fuzzyComp(hop.stock.expired.quantity, 0.0  , tolerance));
+   QVERIFY(fuzzyComp(hop.stock.onOrder.quantity, 0.100, tolerance));
+   QVERIFY(fuzzyComp(fuggles->totalInventory().quantity, 0.060, tolerance));
    QVERIFY(hop.canCompare());
    QVERIFY(fuzzyComp(hop.minimumToBuy()->quantity, 0.0, tolerance));
 
@@ -1946,7 +2100,7 @@ void RecipeCalcTests::testStockCheck() {
    QCOMPARE(cellText(4, StockCheckTableModel::Column::Ingredient), QString{"Stock Check US-05"      });
    QCOMPARE(cellText(0, StockCheckTableModel::Column::Type), Fermentable::localisedName());
    QCOMPARE(cellText(4, StockCheckTableModel::Column::Type), Yeast::localisedName());
-   // Expired malt and not-received hops get a note.  (Exact text depends on the user's units, so we don't check it.)
+   // Expired malt and hops on order get a note.  (Exact text depends on the user's units, so we don't check it.)
    QVERIFY(!cellText(0, StockCheckTableModel::Column::Notes).isEmpty());
    QVERIFY(!cellText(1, StockCheckTableModel::Column::Notes).isEmpty());
    QVERIFY( cellText(4, StockCheckTableModel::Column::Notes).isEmpty());
@@ -2169,14 +2323,14 @@ void RecipeCalcTests::testMashWaterVolumes() {
    for (auto const & recipe : {recipeNoFoundation, recipeFoundation, recipeThreeVessel}) {
       qDebug() <<
          Q_FUNC_INFO << recipe->name() << ": total mash water" << recipe->mash()->totalMashWater_l() <<
-         ", wort from mash" << recipe->wortFromMash_l() << ", boil volume" << recipe->boilVolume_l();
+         ", wort from mash" << recipe->wortFromMash_l() << ", boil volume" << recipe->calculatedPreBoilVolume_l();
       QVERIFY2(fuzzyComp(recipe->mash()->totalMashWater_l(), recipe->targetTotalMashVol_l(), 0.0001),
                qPrintable(recipe->name()));
       QVERIFY2(fuzzyComp(recipe->wortFromMash_l(),
                          recipe->targetTotalMashVol_l() - absorption_LKg * grain_kg,
                          0.0001),
                qPrintable(recipe->name() + ": wort from mash should be total water less grain absorption"));
-      QVERIFY2(fuzzyComp(recipe->boilVolume_l(), preBoil_l, 0.0001),
+      QVERIFY2(fuzzyComp(recipe->calculatedPreBoilVolume_l(), preBoil_l, 0.0001),
                qPrintable(recipe->name() + ": did not hit pre-boil volume"));
    }
 
@@ -2224,6 +2378,9 @@ void RecipeCalcTests::testBrewLogVolumes() {
    auto recipe = std::make_shared<Recipe>("Brew log volumes");
    ObjectStoreWrapper::insert(recipe);
    recipe->setBatchSize_l(batchSize_l);
+   // A newly-constructed Recipe has 0% efficiency, which would mean no sugar from the grain, and so no meaningful
+   // gravities to check below
+   recipe->setEfficiency_pct(70.0);
    recipe->setEquipment(equipment);
    auto boil = recipe->nonOptBoil();
    boil->setPreBoilSize_l(preBoil_l);
@@ -2257,7 +2414,7 @@ void RecipeCalcTests::testBrewLogVolumes() {
    std::optional<double> const shortfall_l = recipe->mashWaterShortfall_l();
    QVERIFY(shortfall_l);
    QVERIFY2(fuzzyComp(*shortfall_l, shortBy_l, 0.0001), "Mash water shortfall not reported correctly");
-   qDebug() << Q_FUNC_INFO << "Calculated boil volume:" << recipe->boilVolume_l() << ", final volume:" <<
+   qDebug() << Q_FUNC_INFO << "Calculated boil volume:" << recipe->calculatedPreBoilVolume_l() << ", final volume:" <<
       recipe->finalVolume_l();
    QVERIFY2(recipe->finalVolume_l() < batchSize_l - 1.0, "Test set-up should give less wort than the batch size");
 
@@ -2279,7 +2436,8 @@ void RecipeCalcTests::testBrewLogVolumes() {
    QVERIFY(fuzzyComp(brewLog->measuredVolumeIntoFv_l (), batchSize_l              , 0.0001));
    QVERIFY(fuzzyComp(brewLog->measuredFinalVolume_l  (), batchSize_l              , 0.0001));
    // With the measured values the same as the expected ones, we should get the efficiency into the boil kettle and
-   // the OG that the recipe expects
+   // the OG that the recipe expects.  (Make sure there is some sugar in the wort, otherwise the efficiency is 0 / 0.)
+   QVERIFY2(brewLog->expectedPreBoilGravity_sg() > 1.010, "Test set-up should give a real pre-boil gravity");
    QVERIFY(fuzzyComp(brewLog->calculateEffIntoBK_pct(), 100.0       , 0.0001));
    QVERIFY(fuzzyComp(brewLog->calculateOg()           , recipe->og(), 0.001 ));
 
@@ -3323,6 +3481,337 @@ void RecipeCalcTests::testRecipeSnapshot() {
             "Calculated values of automatic version differ from recipe before change");
    snapshot->recalcAll();
    QVERIFY2(snapshot->IBU() > beforeVersioningValues.ibu, "Change to first wort addition did not change IBUs");
+
+   return;
+}
+
+void RecipeCalcTests::testKettleGravityAveragingInterval_data() {
+   QTest::addColumn<double>("minutesBeforeFlameout");
+   QTest::addColumn<double>("boilTime_mins");
+   QTest::addColumn<double>("expected_mins");
+
+   constexpr double week_mins = 7.0 * 24.0 * 60.0;
+
+   QTest::newRow("negative addition")     << -15.0                  <<  60.0 <<  0.0;
+   QTest::newRow("negative boil")         <<  15.0                  << -60.0 <<  0.0;
+   QTest::newRow("both negative")         <<  -1.0                  <<  -1.0 <<  0.0;
+   QTest::newRow("zero addition")         <<   0.0                  <<  60.0 <<  0.0;
+   QTest::newRow("zero boil")             <<  15.0                  <<   0.0 <<  0.0;
+   QTest::newRow("both zero")             <<   0.0                  <<   0.0 <<  0.0;
+   QTest::newRow("shorter than the boil") <<  15.0                  <<  60.0 << 15.0;
+   QTest::newRow("equal to the boil")     <<  60.0                  <<  60.0 << 60.0;
+   QTest::newRow("longer than the boil")  <<  90.0                  <<  60.0 << 60.0;
+   QTest::newRow("fraction of a minute")  <<   0.05                 <<  60.0 <<  0.05;
+   QTest::newRow("one week")              << week_mins              <<  60.0 << 60.0;
+   QTest::newRow("1.2847 weeks")          << (1.2847 * week_mins)   <<  60.0 << 60.0;
+   QTest::newRow("1287 weeks")            << (1287.0 * week_mins)   <<  60.0 << 60.0;
+   QTest::newRow("not a number")          << std::numeric_limits<double>::quiet_NaN() << 60.0 << 0.0;
+   QTest::newRow("boil not a number")     << 15.0 << std::numeric_limits<double>::quiet_NaN() << 0.0;
+   QTest::newRow("positive infinity")     << std::numeric_limits<double>::infinity()  << 60.0 << 60.0;
+   QTest::newRow("negative infinity")     << -std::numeric_limits<double>::infinity() << 60.0 << 0.0;
+   return;
+}
+
+void RecipeCalcTests::testKettleGravityAveragingInterval() {
+   QFETCH(double, minutesBeforeFlameout);
+   QFETCH(double, boilTime_mins);
+   QFETCH(double, expected_mins);
+
+   auto recipe = std::make_shared<Recipe>(QString{"Boil cap %1"}.arg(QTest::currentDataTag()));
+   ObjectStoreWrapper::insert(recipe);
+   auto boil = std::make_shared<Boil>("Boil for addition cap");
+   boil->setBoilTime_mins(boilTime_mins);
+   ObjectStoreWrapper::insert(boil);
+   recipe->setBoil(boil);
+   auto hop = std::make_shared<Hop>("Hop for addition cap");
+   ObjectStoreWrapper::insert(hop);
+   auto addition = std::make_shared<RecipeAdditionHop>("Capped hop addition");
+   addition->setHop(hop.get());
+   addition->setStage(RecipeAddition::Stage::Boil);
+   addition->setQuantity(0.020);
+   addition->setMeasure(Measurement::PhysicalQuantity::Mass);
+   addition->setAddAtTime_mins(minutesBeforeFlameout);
+   recipe->addAddition(addition);
+
+   auto const timing = recipe->boilAdditionTiming(*addition);
+   QVERIFY(!timing.postBoil);
+   QCOMPARE(timing.boilProper_mins, expected_mins);
+   return;
+}
+
+void RecipeCalcTests::testAdditionStepsFollowStepChanges() {
+   //
+   // First, the mapping on its own
+   //
+   {
+      auto a = std::make_shared<int>(1);
+      auto b = std::make_shared<int>(2);
+      auto c = std::make_shared<int>(3);
+      auto d = std::make_shared<int>(4);
+      using Positions = QVector<std::optional<int>>;
+      // Appending moves nothing
+      QCOMPARE(OwnedSetHelper::oldToNewPositions<int>({a, b, c}, {a, b, c, d}), Positions{});
+      // Swap
+      QCOMPARE(OwnedSetHelper::oldToNewPositions<int>({a, b, c}, {b, a, c}), (Positions{2, 1, 3}));
+      // Insert at the start
+      QCOMPARE(OwnedSetHelper::oldToNewPositions<int>({a, b, c}, {d, a, b, c}), (Positions{2, 3, 4}));
+      // Delete from the middle: things on the deleted step move to the next one
+      QCOMPARE(OwnedSetHelper::oldToNewPositions<int>({a, b, c, d}, {a, c, d}), (Positions{1, 2, 2, 3}));
+      // Delete the last step: things on it move to the new last step
+      QCOMPARE(OwnedSetHelper::oldToNewPositions<int>({a, b, c}, {a, b}), (Positions{1, 2, 2}));
+      QCOMPARE(OwnedSetHelper::oldToNewPositions<int>({a, b, c, d}, {a, b, c}), (Positions{1, 2, 3, 3}));
+      QCOMPARE(OwnedSetHelper::oldToNewPositions<int>({a, b, c, d}, {b, c}), (Positions{1, 1, 2, 2}));
+      // Replace a step: things on it stay at the same position
+      QCOMPARE(OwnedSetHelper::oldToNewPositions<int>({a, b, c}, {a, d, c}), Positions{});
+      // Replace everything: keep the same positions, as far as possible
+      QCOMPARE(OwnedSetHelper::oldToNewPositions<int>({a, b, c}, {d}), (Positions{1, 1, 1}));
+      // Delete everything
+      QCOMPARE(OwnedSetHelper::oldToNewPositions<int>({a, b}, {}), (Positions{std::nullopt, std::nullopt}));
+   }
+
+   //
+   // Now a real mash
+   //
+   auto recipe = std::make_shared<Recipe>("Addition Steps Follow Step Changes");
+   ObjectStoreWrapper::insert(recipe);
+   auto mash = std::make_shared<Mash>("Mash For Step Renumbering");
+   ObjectStoreWrapper::insert(mash);
+   recipe->setMash(mash);
+   auto const makeStep = [&](QString const & name) {
+      auto step = std::make_shared<MashStep>(name);
+      step->setStartTemp_c(65.0);
+      step->setStepTime_mins(20.0);
+      return mash->add(step);
+   };
+   auto const step1 = makeStep("Step 1");
+   auto const step2 = makeStep("Step 2");
+   auto const step3 = makeStep("Step 3");
+
+   auto const makeAddition = [&](QString const & name, int const step) {
+      // Mash hops are a bit unusual, but they are a perfectly valid sort of mash addition
+      auto addition = std::make_shared<RecipeAdditionHop>(name);
+      addition->setHop(this->pimpl->m_cascade_4pct.get());
+      addition->setStage(RecipeAddition::Stage::Mash);
+      addition->setStep(step);
+      addition->setQuantity(0.010);
+      addition->setMeasure(Measurement::PhysicalQuantity::Mass);
+      return recipe->addAddition(addition);
+   };
+   auto const onStep1 = makeAddition("On step 1", 1);
+   auto const onStep2 = makeAddition("On step 2", 2);
+   auto const onStep3 = makeAddition("On step 3", 3);
+   auto const steps = [&]() {
+      return std::tuple{onStep1->step(), onStep2->step(), onStep3->step()};
+   };
+
+   // Swap steps 1 and 2
+   mash->swapOrder(*step1, *step2);
+   QCOMPARE(steps(), (std::tuple{std::optional<int>{2}, std::optional<int>{1}, std::optional<int>{3}}));
+
+   // Insert a new first step
+   auto const newFirst = std::make_shared<MashStep>("New first step");
+   newFirst->setStartTemp_c(50.0);
+   newFirst->setStepTime_mins(10.0);
+   mash->insert(newFirst, 1);
+   QCOMPARE(steps(), (std::tuple{std::optional<int>{3}, std::optional<int>{2}, std::optional<int>{4}}));
+
+   // Delete the original step 2 (now at position 2), so the addition on it moves to the step after it
+   mash->remove(step2);
+   QCOMPARE(steps(), (std::tuple{std::optional<int>{2}, std::optional<int>{2}, std::optional<int>{3}}));
+
+   // Delete everything
+   mash->removeAllSteps();
+   QCOMPARE(steps(), (std::tuple{std::optional<int>{}, std::optional<int>{}, std::optional<int>{}}));
+
+   return;
+}
+
+void RecipeCalcTests::testKettleSouring() {
+   qDebug() << Q_FUNC_INFO << "Starting";
+
+   //
+   // Make sure we put the IBU formula back to what TestEnvironment set, however we exit this function
+   //
+   struct RestoreIbuFormula {
+      Ibu::Formula const saved = IbuMethods::formula;
+      ~RestoreIbuFormula() { IbuMethods::formula = saved; }
+   } restoreIbuFormula;
+   IbuMethods::formula = Ibu::Formula::Smph;
+
+   //
+   // The fixtures need to be in the object store for additions to refer to them (by ID), but other tests might already
+   // have put them there
+   //
+   if (this->pimpl->m_twoRow->key() <= 0) {
+      ObjectStoreWrapper::insert(this->pimpl->m_twoRow);
+   }
+   if (this->pimpl->m_cascade_4pct->key() <= 0) {
+      ObjectStoreWrapper::insert(this->pimpl->m_cascade_4pct);
+   }
+
+   auto recipe = std::make_shared<Recipe>("Kettle Souring Test");
+   ObjectStoreWrapper::insert(recipe);
+   recipe->setBatchSize_l(20.0);
+   recipe->setEquipment(this->pimpl->m_equipFiveGalNoLoss);
+   auto boil = recipe->nonOptBoil();
+   boil->setPreBoilSize_l(24.0);
+   boil->setBoilTime_mins(60.0);
+
+   auto grain = std::make_shared<RecipeAdditionFermentable>("Kettle Souring Test Grain");
+   grain->setFermentable(this->pimpl->m_twoRow.get());
+   grain->setStage(RecipeAddition::Stage::Mash);
+   grain->setQuantity(5.0);
+   grain->setMeasure(Measurement::PhysicalQuantity::Mass);
+   recipe->addAddition(grain);
+
+   auto hops = std::make_shared<RecipeAdditionHop>("Kettle Souring Test Boil 60");
+   hops->setHop(this->pimpl->m_cascade_4pct.get());
+   hops->setStage(RecipeAddition::Stage::Boil);
+   hops->setStep(2);
+   hops->setAddAtTime_mins(60.0);
+   hops->setQuantity(0.050);
+   hops->setMeasure(Measurement::PhysicalQuantity::Mass);
+   hops = recipe->addAddition(hops);
+
+   auto mash = std::make_shared<Mash>("Kettle Souring Test Mash");
+   ObjectStoreWrapper::insert(mash);
+   auto strike = std::make_shared<MashStep>("Strike");
+   strike->setType(MashStep::Type::Infusion);
+   strike->setStartTemp_c(66.0);
+   strike->setStepTime_mins(60.0);
+   strike->setAmount_l(24.0);
+   mash->add(strike);
+   auto kettleSour = std::make_shared<MashStep>("Kettle sour");
+   kettleSour->setType(MashStep::Type::SouringWort);
+   kettleSour->setStartTemp_c(40.0);
+   kettleSour->setStepTime_mins(48.0 * 60.0);
+   mash->add(kettleSour);
+   recipe->setMash(mash);
+
+   //
+   // The souring culture (very attenuative, very flocculent) is pitched at the kettle souring step, and comes before
+   // the ale yeast in the recipe.  Neither its attenuation nor its flocculation should be used.
+   //
+   auto makeYeast = [](QString const & name, Yeast::Type const type, Yeast::Flocculation const flocculation,
+                       double const attenuation_pct) {
+      auto yeast = std::make_shared<Yeast>(name);
+      yeast->setType(type);
+      yeast->setFlocculation(flocculation);
+      yeast->setAttenuationMin_pct(attenuation_pct);
+      yeast->setAttenuationMax_pct(attenuation_pct);
+      ObjectStoreWrapper::insert(yeast);
+      return yeast;
+   };
+   auto lacto = makeYeast("Kettle Souring Test Lacto", Yeast::Type::Lacto, Yeast::Flocculation::VeryHigh, 95.0);
+   auto ale   = makeYeast("Kettle Souring Test Ale"  , Yeast::Type::Ale  , Yeast::Flocculation::Low     , 70.0);
+   auto lactoAddition = std::make_shared<RecipeAdditionYeast>(*recipe, *lacto);
+   lactoAddition->setStage(RecipeAddition::Stage::Mash);
+   lactoAddition->setStep(2);
+   lactoAddition->setQuantity(1.0);
+   lactoAddition->setMeasure(Measurement::PhysicalQuantity::Count);
+   lactoAddition = recipe->addAddition(lactoAddition);
+   auto aleAddition = std::make_shared<RecipeAdditionYeast>(*recipe, *ale);
+   aleAddition->setStage(RecipeAddition::Stage::Fermentation);
+   aleAddition->setStep(1);
+   aleAddition->setQuantity(1.0);
+   aleAddition->setMeasure(Measurement::PhysicalQuantity::Count);
+   recipe->addAddition(aleAddition);
+
+   QCOMPARE(recipe->yeastAdditions().size(), 2);
+   QCOMPARE(recipe->fermentingYeastAdditions().size(), 1);
+   QVERIFY(recipe->fermentingYeastAdditions().first()->yeast() == ale.get());
+
+   double const fgWithLacto  = recipe->fg();
+   double const ibuWithLacto = recipe->ibuFromHopAddition(*hops);
+   QVERIFY(fgWithLacto > 1.005);
+   QVERIFY(ibuWithLacto > 1.0);
+
+   //
+   // The brewing instructions name the souring culture
+   //
+   recipe->generateInstructions();
+   bool foundSouring = false;
+   for (auto const & instruction : recipe->instructions()) {
+      if (instruction->directions().contains(lacto->name())) {
+         qDebug() << Q_FUNC_INFO << "Souring instruction:" << instruction->directions();
+         QVERIFY(instruction->directions().contains("pitch"));
+         foundSouring = true;
+      }
+   }
+   QVERIFY2(foundSouring, "Souring culture not mentioned in instructions");
+
+   //
+   // Taking the souring culture out of the recipe makes no difference to FG or IBUs
+   //
+   recipe->removeAddition(lactoAddition);
+   QCOMPARE(recipe->yeastAdditions().size(), 1);
+   QVERIFY(fuzzyComp(recipe->fg()                     , fgWithLacto , 0.0001));
+   QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*hops), ibuWithLacto, 0.0001));
+
+   //
+   // With an end pH on the kettle souring step, and no pH on the boil steps, SMPH uses the souring pH as the post-boil
+   // pH, which lowers the IBUs
+   //
+   kettleSour->setEndAcidity_pH(3.4);
+   double const ibuSoured = recipe->ibuFromHopAddition(*hops);
+   qDebug() << Q_FUNC_INFO << "SMPH IBUs: unsoured" << ibuWithLacto << ", soured to pH 3.4" << ibuSoured;
+   QVERIFY(ibuSoured < ibuWithLacto * 0.95);
+
+   // Other formulae don't use pH
+   IbuMethods::formula = Ibu::Formula::Tinseth;
+   double const tinsethSoured = recipe->ibuFromHopAddition(*hops);
+   kettleSour->setEndAcidity_pH(std::nullopt);
+   QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*hops), tinsethSoured, 0.0001));
+   kettleSour->setEndAcidity_pH(3.4);
+   IbuMethods::formula = Ibu::Formula::Smph;
+
+   //
+   // The souring pH is the pre-boil pH, so, per SMPH, after a 60 minute boil, the post-boil pH is 0.1 lower.  We can
+   // check this by putting that pH on the boil step instead.  A pH on a boil step takes precedence.
+   //
+   QVERIFY(fuzzyComp(IbuMethods::smphPostBoilPh(3.4, 60.0), 3.3, 0.0001));
+   auto const boilSteps = boil->boilSteps();
+   QVERIFY(boilSteps.size() >= 2);
+   boilSteps[1]->setEndAcidity_pH(3.3);
+   QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*hops), ibuSoured, 0.0001));
+   boilSteps[1]->setEndAcidity_pH(5.75);
+   QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*hops), ibuWithLacto, 0.0001));
+   return;
+}
+
+void RecipeCalcTests::testMashFinalRestTemp() {
+   auto mash = std::make_shared<Mash>("Mash For Final Rest Temp");
+   ObjectStoreWrapper::insert(mash);
+   QVERIFY(!mash->finalRestTemp_c());
+
+   auto const addStep = [&](QString const & name,
+                            MashStep::Type const type,
+                            double const startTemp_c,
+                            std::optional<double> const endTemp_c = std::nullopt) {
+      auto step = std::make_shared<MashStep>(name);
+      step->setType(type);
+      step->setStartTemp_c(startTemp_c);
+      step->setEndTemp_c(endTemp_c);
+      step->setStepTime_mins(20.0);
+      return mash->add(step);
+   };
+
+   // A single rest
+   addStep("Saccharification", MashStep::Type::Infusion, 66.0, 64.5);
+   QVERIFY(fuzzyComp(mash->finalRestTemp_c().value_or(0.0), 64.5, 0.001));
+
+   // A second rest (eg after a protein rest) is not a mash-out
+   addStep("Second rest", MashStep::Type::Temperature, 70.0);
+   QVERIFY(fuzzyComp(mash->finalRestTemp_c().value_or(0.0), 70.0, 0.001));
+
+   // A mash-out is ignored
+   addStep("Mash out", MashStep::Type::Temperature, 76.0);
+   QVERIFY(fuzzyComp(mash->finalRestTemp_c().value_or(0.0), 70.0, 0.001));
+
+   // As are sparge steps, which come after the mash proper.  (Previously we used the second-last step, which here
+   // would have been the mash-out.)
+   addStep("Sparge", MashStep::Type::FlySparge, 77.0);
+   QVERIFY(fuzzyComp(mash->finalRestTemp_c().value_or(0.0), 70.0, 0.001));
 
    return;
 }

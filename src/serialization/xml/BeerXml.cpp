@@ -1,9 +1,9 @@
-/*╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+/*======================================================================================================================
  * serialization/xml/BeerXml.cpp is part of Brewtarget, and is copyright the following authors 2020-2026:
- *   • Matt Young <mfsy@yahoo.com>
  *   • Mattias Måhl <mattias@kejsarsten.com>
+ *   • Matt Young <mfsy@yahoo.com>
  *   • Mik Firestone <mikfire@gmail.com>
- *   • Rodrigo F A <rodrigoandriollo@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -20,7 +20,6 @@
 
 #include <stdexcept>
 
-#include <QApplication>
 #include <QDebug>
 #include <QFile>
 #include <QList>
@@ -44,10 +43,10 @@
 #include "model/RecipeAdditionHop.h"
 #include "model/RecipeAdditionMisc.h"
 #include "model/RecipeAdditionYeast.h"
-#include "model/RecipeUtils.h"
 #include "model/Style.h"
 #include "model/Water.h"
 #include "model/Yeast.h"
+#include "serialization/ImportExport.h"
 #include "serialization/xml/XmlErrorHandler.h"
 #include "serialization/xml/XmlCoding.h"
 #include "serialization/xml/XmlRecord.h"
@@ -245,7 +244,7 @@ namespace {
       {XmlRecordDefinition::FieldType::Double          , "PROTEIN"                       , PropertyNames::Fermentable::protein_pct              },
       {XmlRecordDefinition::FieldType::Double          , "MAX_IN_BATCH"                  , PropertyNames::Fermentable::maxInBatch_pct           },
       {XmlRecordDefinition::FieldType::Bool            , "RECOMMEND_MASH"                , PropertyNames::Fermentable::recommendMash            },
-      {XmlRecordDefinition::FieldType::Double          , "IBU_GAL_PER_LB"                , PropertyNames::Fermentable::ibuGalPerLb              },
+      {XmlRecordDefinition::FieldType::Double          , "IBU_GAL_PER_LB"                , BtString::NULL_STR                                   }, // No longer supported
       {XmlRecordDefinition::FieldType::String          , "DISPLAY_AMOUNT"                , BtString::NULL_STR                                   }, // Extension tag
       {XmlRecordDefinition::FieldType::String          , "POTENTIAL"                     , BtString::NULL_STR                                   }, // Extension tag
       {XmlRecordDefinition::FieldType::String          , "INVENTORY"                     , BtString::NULL_STR                                   }, // Extension tag
@@ -512,14 +511,24 @@ namespace {
          {XmlRecordDefinition::FieldType::String          , "STYLE_LETTER"      , PropertyNames::Style::styleLetter      , {}, Serialization::emptyString()},
          {XmlRecordDefinition::FieldType::String          , "STYLE_GUIDE"       , PropertyNames::Style::styleGuide       , {}, Serialization::emptyString()},
          {XmlRecordDefinition::FieldType::Enum            , "TYPE"              , PropertyNames::Style::type             , &BEER_XML_STYLE_TYPE_MAPPER},
-         {XmlRecordDefinition::FieldType::Double          , "OG_MIN"            , PropertyNames::Style::ogMin            },
-         {XmlRecordDefinition::FieldType::Double          , "OG_MAX"            , PropertyNames::Style::ogMax            },
-         {XmlRecordDefinition::FieldType::Double          , "FG_MIN"            , PropertyNames::Style::fgMin            },
-         {XmlRecordDefinition::FieldType::Double          , "FG_MAX"            , PropertyNames::Style::fgMax            },
-         {XmlRecordDefinition::FieldType::Double          , "IBU_MIN"           , PropertyNames::Style::ibuMin           },
-         {XmlRecordDefinition::FieldType::Double          , "IBU_MAX"           , PropertyNames::Style::ibuMax           },
-         {XmlRecordDefinition::FieldType::Double          , "COLOR_MIN"         , PropertyNames::Style::colorMin_srm     },
-         {XmlRecordDefinition::FieldType::Double          , "COLOR_MAX"         , PropertyNames::Style::colorMax_srm     },
+         //
+         // The OG, FG, IBU and color ranges are required in BeerXML but optional for us (and in BeerJSON and dotBeer),
+         // because some styles (eg BJCP specialty styles) do not have meaningful ranges.  So we need null sentinels:
+         //  - For OG and FG, our schema (per the BeerXML spec) does not allow a specific gravity of 0, so we write
+         //    1.000.  Since that is a plausible real value (particularly for FG -- eg for ciders and meads), it is
+         //    write-only.
+         //  - For IBU and color, we write 0.  This is not a meaningful color, and, for IBU, an unset minimum is shown
+         //    the same way as 0 (see MainWindow).  Also, older versions of Brewtarget wrote 0 for both ends of these
+         //    ranges when they were not set.  So, on reading, we treat 0 as "not set".
+         //
+         {XmlRecordDefinition::FieldType::Double          , "OG_MIN"            , PropertyNames::Style::ogMin            , {}, Serialization::NullSentinel{1.0, Serialization::NullSentinel::Mode::WriteOnly}},
+         {XmlRecordDefinition::FieldType::Double          , "OG_MAX"            , PropertyNames::Style::ogMax            , {}, Serialization::NullSentinel{1.0, Serialization::NullSentinel::Mode::WriteOnly}},
+         {XmlRecordDefinition::FieldType::Double          , "FG_MIN"            , PropertyNames::Style::fgMin            , {}, Serialization::NullSentinel{1.0, Serialization::NullSentinel::Mode::WriteOnly}},
+         {XmlRecordDefinition::FieldType::Double          , "FG_MAX"            , PropertyNames::Style::fgMax            , {}, Serialization::NullSentinel{1.0, Serialization::NullSentinel::Mode::WriteOnly}},
+         {XmlRecordDefinition::FieldType::Double          , "IBU_MIN"           , PropertyNames::Style::ibuMin           , {}, Serialization::NullSentinel{0.0}},
+         {XmlRecordDefinition::FieldType::Double          , "IBU_MAX"           , PropertyNames::Style::ibuMax           , {}, Serialization::NullSentinel{0.0}},
+         {XmlRecordDefinition::FieldType::Double          , "COLOR_MIN"         , PropertyNames::Style::colorMin_srm     , {}, Serialization::NullSentinel{0.0}},
+         {XmlRecordDefinition::FieldType::Double          , "COLOR_MAX"         , PropertyNames::Style::colorMax_srm     , {}, Serialization::NullSentinel{0.0}},
          {XmlRecordDefinition::FieldType::Double          , "CARB_MIN"          , PropertyNames::Style::carbMin_vol      },
          {XmlRecordDefinition::FieldType::Double          , "CARB_MAX"          , PropertyNames::Style::carbMax_vol      },
          {XmlRecordDefinition::FieldType::Double          , "ABV_MIN"           , PropertyNames::Style::abvMin_pct       },
@@ -610,7 +619,7 @@ namespace {
          {XmlRecordDefinition::FieldType::RequiredConstant, "VERSION"             , VERSION1                                      },
          {XmlRecordDefinition::FieldType::FolderPath      , "FOLDER_PATH"         , PropertyNames::FolderPropertyBase::containedInFolderPath}, // Extension tag
          {XmlRecordDefinition::FieldType::Double          , "GRAIN_TEMP"          , PropertyNames::Mash::grainTemp_c              },
-         {XmlRecordDefinition::FieldType::ListOfRecords   , "MASH_STEPS/MASH_STEP", PropertyNames::StepOwnerBase::steps           , &BEER_XML_RECORD_DEFN<MashStep>, Serialization::emptyList()}, // Additional logic for "MASH-STEPS" is handled in code
+         {XmlRecordDefinition::FieldType::ListOfRecords   , "MASH_STEPS/MASH_STEP", PropertyNames::StepOwnerBase::steps           , &BEER_XML_RECORD_DEFN<MashStep>, Serialization::emptyList()},
          {XmlRecordDefinition::FieldType::String          , "NOTES"               , PropertyNames::Mash::notes                    },
          {XmlRecordDefinition::FieldType::Double          , "TUN_TEMP"            , PropertyNames::Mash::initialTunTemp_c         },
          {XmlRecordDefinition::FieldType::Double          , "SPARGE_TEMP"         , PropertyNames::Mash::spargeTemp_c             },
@@ -834,9 +843,11 @@ namespace {
          {XmlRecordDefinition::FieldType::String          , "NAME"      , PropertyNames::NamedEntity::name         },
          {XmlRecordDefinition::FieldType::RequiredConstant, "VERSION"   , VERSION1                                 },
          {XmlRecordDefinition::FieldType::String          , "directions", PropertyNames::Instruction::directions   , {}, Serialization::emptyString()},
-         {XmlRecordDefinition::FieldType::Bool            , "hasTimer"  , PropertyNames::Instruction::hasTimer     },
-         {XmlRecordDefinition::FieldType::String          , "timervalue", PropertyNames::Instruction::timerValue   , {}, Serialization::emptyString()}, // NB XPath is lowercase and property is camelCase
-         {XmlRecordDefinition::FieldType::Bool            , "completed" , PropertyNames::Instruction::completed    },
+         // Older versions of Brewken/Brewtarget wrote these three fields, but they were never used, so we ignore them
+         // on reading and no longer write them
+         {XmlRecordDefinition::FieldType::Bool            , "hasTimer"  , BtString::NULL_STR                       },
+         {XmlRecordDefinition::FieldType::String          , "timervalue", BtString::NULL_STR                       },
+         {XmlRecordDefinition::FieldType::Bool            , "completed" , BtString::NULL_STR                       },
          {XmlRecordDefinition::FieldType::Double          , "interval"  , PropertyNames::Instruction::interval_mins},
       }
    };
@@ -1105,16 +1116,16 @@ namespace {
          {XmlRecordDefinition::FieldType::Double          , "BOIL_TIME"               , {PropertyNames::Recipe::boil,
                                                                                          PropertyNames::Boil::boilTime_mins}     },
          {XmlRecordDefinition::FieldType::Double          , "EFFICIENCY"              , PropertyNames::Recipe::efficiency_pct    },
-         {XmlRecordDefinition::FieldType::ListOfRecords   , "HOPS/HOP"                , PropertyNames::Recipe::hopAdditions      , &BEER_XML_RECORD_DEFN<RecipeAdditionHop>  , Serialization::emptyList()}, // Additional logic for "HOPS" is handled in xml/XmlRecipeRecord.cpp
-         {XmlRecordDefinition::FieldType::ListOfRecords   , "FERMENTABLES/FERMENTABLE", PropertyNames::Recipe::fermentableAdditions, &BEER_XML_RECORD_DEFN<RecipeAdditionFermentable>, Serialization::emptyList()}, // Additional logic for "FERMENTABLES" is handled in xml/XmlRecipeRecord.cpp
-         {XmlRecordDefinition::FieldType::ListOfRecords   , "MISCS/MISC"              , PropertyNames::Recipe::miscAdditions     , &BEER_XML_RECORD_DEFN<RecipeAdditionMisc> }, // Additional logic for "MISCS" is handled in xml/XmlRecipeRecord.cpp
-         {XmlRecordDefinition::FieldType::ListOfRecords   , "YEASTS/YEAST"            , PropertyNames::Recipe::yeastAdditions    , &BEER_XML_RECORD_DEFN<RecipeAdditionYeast>, Serialization::emptyList()}, // Additional logic for "YEASTS" is handled in xml/XmlRecipeRecord.cpp
+         {XmlRecordDefinition::FieldType::ListOfRecords   , "HOPS/HOP"                , PropertyNames::Recipe::hopAdditions      , &BEER_XML_RECORD_DEFN<RecipeAdditionHop>  , Serialization::emptyList()},
+         {XmlRecordDefinition::FieldType::ListOfRecords   , "FERMENTABLES/FERMENTABLE", PropertyNames::Recipe::fermentableAdditions, &BEER_XML_RECORD_DEFN<RecipeAdditionFermentable>, Serialization::emptyList()},
+         {XmlRecordDefinition::FieldType::ListOfRecords   , "MISCS/MISC"              , PropertyNames::Recipe::miscAdditions     , &BEER_XML_RECORD_DEFN<RecipeAdditionMisc> },
+         {XmlRecordDefinition::FieldType::ListOfRecords   , "YEASTS/YEAST"            , PropertyNames::Recipe::yeastAdditions    , &BEER_XML_RECORD_DEFN<RecipeAdditionYeast>, Serialization::emptyList()},
          // NOTE that, per comments elsewhere, we no longer support the ingredients/water_additions array.  It feels
          // like it's a slightly incomplete part of both BeerXML and BeerJSON.
          {XmlRecordDefinition::FieldType::Record          , "MASH"                    , PropertyNames::Recipe::mash              , &BEER_XML_RECORD_DEFN<Mash>             },
          // Note that neither Instructions nor BrewNotes (which we now call BrewLogs) are part of the BeerXML standard
-         {XmlRecordDefinition::FieldType::ListOfRecords   , "INSTRUCTIONS/INSTRUCTION", PropertyNames::Recipe::instructions      , &BEER_XML_RECORD_DEFN<Instruction>      }, // Additional logic for "INSTRUCTIONS" is handled in xml/XmlNamedEntityRecord.h
-         {XmlRecordDefinition::FieldType::ListOfRecords   , "BREWNOTES/BREWNOTE"      , PropertyNames::Recipe::brewLogs          , &BEER_XML_RECORD_DEFN<BrewLog>          }, // Additional logic for "BREWNOTES" is handled in xml/XmlNamedEntityRecord.h
+         {XmlRecordDefinition::FieldType::ListOfRecords   , "INSTRUCTIONS/INSTRUCTION", PropertyNames::Recipe::instructions      , &BEER_XML_RECORD_DEFN<Instruction>      },
+         {XmlRecordDefinition::FieldType::ListOfRecords   , "BREWNOTES/BREWNOTE"      , PropertyNames::Recipe::brewLogs          , &BEER_XML_RECORD_DEFN<BrewLog>          },
          {XmlRecordDefinition::FieldType::String          , "NOTES"                   , PropertyNames::Recipe::notes             },
          {XmlRecordDefinition::FieldType::String          , "TASTE_NOTES"             , PropertyNames::Recipe::tasteNotes        },
          {XmlRecordDefinition::FieldType::Double          , "TASTE_RATING"            , PropertyNames::Recipe::tasteRating       },
@@ -1375,7 +1386,7 @@ BeerXML::~BeerXML() = default;
 
 //»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»
 
-void BeerXML::createXmlFile(QFile & outFile) const {
+void BeerXML::createXmlFile(QIODevice & outFile) const {
    QTextStream out(&outFile);
    // BeerXML specifies the ISO-8859-1 (Latin 1) encoding
    out.setEncoding(QStringConverter::Latin1);
@@ -1390,7 +1401,7 @@ void BeerXML::createXmlFile(QFile & outFile) const {
 
 template<class NE> void BeerXML::toXml(QString const & baseFolderPath,
                                        QList<NE const *> const & nes,
-                                       QFile & outFile) const {
+                                       QIODevice & outFile) const {
    // We don't want to output empty container records
    if (nes.empty()) {
       return;
@@ -1419,35 +1430,20 @@ template<class NE> void BeerXML::toXml(QString const & baseFolderPath,
 // (This is all just a trick to allow the template definition to be here in the .cpp file and not in the header, which
 // means, amongst other things, that we can reference the pimpl.)
 //
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Hop         const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Fermentable const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Yeast       const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Misc        const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Water       const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Style       const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<MashStep    const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Mash        const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Equipment   const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Instruction const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<BrewLog    const *> const & nes, QFile & outFile) const;
-template void BeerXML::toXml(QString const & baseFolderPath, QList<Recipe      const *> const & nes, QFile & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Hop         const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Fermentable const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Yeast       const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Misc        const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Water       const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Style       const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<MashStep    const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Mash        const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Equipment   const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Instruction const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<BrewLog     const *> const & nes, QIODevice & outFile) const;
+template void BeerXML::toXml(QString const & baseFolderPath, QList<Recipe      const *> const & nes, QIODevice & outFile) const;
 
 // fromXml ====================================================================
 bool BeerXML::importFromXML(QString const & targetFolderPath, QString const & filename, QTextStream & userMessage) {
-   //
-   // During importation we do not want automatic versioning turned on because, during the process of reading in a
-   // Recipe we'll end up creating load of versions of it.  The magic of RAII means it's a one-liner to suspend
-   // automatic versioning, in an exception-safe way, until the end of this function.
-   //
-   RecipeUtils::SuspendRecipeVersioning suspendRecipeVersioning;
-
-   //
-   // Slightly more manually, we also change the cursor to show "busy" while we're doing the import as, for large
-   // imports, processing can take a few seconds or so.
-   //
-   QApplication::setOverrideCursor(Qt::WaitCursor);
-   QApplication::processEvents();
-   bool result = validateAndLoad(targetFolderPath, filename, userMessage);
-   QApplication::restoreOverrideCursor();
-   return result;
+   return ImportExport::runImport([&]() { return validateAndLoad(targetFolderPath, filename, userMessage); });
 }

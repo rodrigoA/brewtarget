@@ -2,6 +2,7 @@
  * serialization/ImportExport.cpp is part of Brewtarget, and is copyright the following authors 2013-2026:
  *   • Matt Young <mfsy@yahoo.com>
  *   • Mik Firestone <mikfire@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -16,10 +17,11 @@
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌*/
 #include "serialization/ImportExport.h"
 
-#include <QFile>
+#include <QApplication>
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QObject>
+#include <QSaveFile>
 
 #include "Application.h"
 #include "MainWindow.h"
@@ -32,12 +34,18 @@
 #include "model/RecipeAdditionHop.h"
 #include "model/RecipeAdditionMisc.h"
 #include "model/RecipeAdditionYeast.h"
+#include "model/RecipeUtils.h"
+#include "model/StockPurchaseFermentable.h"
+#include "model/StockPurchaseHop.h"
+#include "model/StockPurchaseMisc.h"
+#include "model/StockPurchaseYeast.h"
 #include "model/Style.h"
 #include "model/Water.h"
 #include "model/Yeast.h"
 #include "serialization/json/beerJson/BeerJson.h"
 #include "serialization/json/dotBeer/DotBeer.h"
 #include "serialization/xml/BeerXml.h"
+#include "utils/NoCopy.h"
 
 namespace {
    enum class ImportOrExport {
@@ -64,7 +72,7 @@ namespace {
    /**
     * \brief Display a file dialog for selecting file(s) for reading / writing
     */
-   std::optional<QStringList> selectFiles(ImportOrExport const importOrExport) {
+   std::optional<QStringList> selectFiles(ImportOrExport const importOrExport, bool const dotBeerOnly = false) {
       //
       // Set up the file chooser dialog.  In previous versions of the code, this was created once and reused every time
       // we want to open a file.  The advantage of that is that, on subsequent uses, the file dialog is going to open
@@ -88,7 +96,8 @@ namespace {
          fileChooserDirectory,
          importing ?
             QObject::tr("DotBeer, BeerJSON and BeerXML files (*.beer *.json *.xml);;DotBeer files (*.beer);;BeerJSON files (*.json);;BeerXML files (*.xml)") :
-            QObject::tr("DotBeer format (*.beer);;BeerJSON format (*.json);;BeerXML format (*.xml)")
+            (dotBeerOnly ? QObject::tr("DotBeer format (*.beer)") :
+                           QObject::tr("DotBeer format (*.beer);;BeerJSON format (*.json);;BeerXML format (*.xml)"))
       };
       fileChooser.setViewMode(QFileDialog::List);
       fileChooser.setOption(QFileDialog::DontUseNativeDialog, false);
@@ -306,6 +315,33 @@ namespace {
    }
 }
 
+namespace {
+   /**
+    * \brief Mini RAII class to show the "busy" cursor for the time it's in scope
+    */
+   class BusyCursor {
+   public:
+      BusyCursor() {
+         QApplication::setOverrideCursor(Qt::WaitCursor);
+         QApplication::processEvents();
+         return;
+      }
+      ~BusyCursor() {
+         QApplication::restoreOverrideCursor();
+         return;
+      }
+   private:
+      // RAII class shouldn't be getting copied or moved
+      NO_COPY_DECLARATIONS(BusyCursor)
+   };
+}
+
+bool ImportExport::runImport(std::function<bool()> const & loadFunction) {
+   RecipeUtils::SuspendRecipeVersioning suspendRecipeVersioning;
+   BusyCursor busyCursor;
+   return loadFunction();
+}
+
 bool ImportExport::importFromFiles(QString const & targetFolderPath, std::optional<QStringList> inputFiles) {
    if (!inputFiles) {
       inputFiles = selectFiles(ImportOrExport::IMPORT);
@@ -359,9 +395,14 @@ bool ImportExport::exportToFile(QString const & baseFolderPath, ImportExport::Li
             (exportLists.yeasts        && exportLists.yeasts       ->size() > 0) ||
             (exportLists.mashes        && exportLists.mashes       ->size() > 0) ||
             (exportLists.boils         && exportLists.boils        ->size() > 0) ||
-            (exportLists.fermentations && exportLists.fermentations->size() > 0));
+            (exportLists.fermentations && exportLists.fermentations->size() > 0) ||
+            exportLists.hasStockPurchases());
 
-   auto selectedFiles = selectFiles(ImportOrExport::EXPORT);
+   //
+   // If we're only exporting stock purchases, then dotBeer is the only format that makes sense
+   //
+   bool const onlyStockPurchases = exportLists.hasStockPurchases() && !exportLists.hasNonStockItems();
+   auto selectedFiles = selectFiles(ImportOrExport::EXPORT, onlyStockPurchases);
    if (!selectedFiles) {
       return false;
    }
@@ -370,13 +411,22 @@ bool ImportExport::exportToFile(QString const & baseFolderPath, ImportExport::Li
    QString userMessage;
    QTextStream userMessageAsStream{&userMessage};
 
-   // Destructor will close the file if nec when we exit the function
-   QFile outFile;
-   outFile.setFileName(filename);
+   //
+   // We write via QSaveFile so that, if anything goes wrong, and we were going to overwrite an existing file, that file
+   // is left intact.  (QSaveFile writes to a temporary file, and only replaces the target file with it when we call
+   // commit().  If we don't call commit(), the temporary file is discarded.)
+   //
+   // QSaveFile needs to be able to create the temporary file in the same directory as the target file.  If that's not
+   // possible (eg because a sandbox (eg Flatpak's document portal) has only given us access to the target file itself),
+   // then we fall back to writing directly to the target file -- which is no worse than not using QSaveFile in the
+   // first place.
+   //
+   QSaveFile outFile{filename};
+   outFile.setDirectWriteFallback(true);
 
    bool succeeded = false;
 
-   if (!outFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+   if (!outFile.open(QIODevice::WriteOnly)) {
       qWarning() << Q_FUNC_INFO << "Could not open" << filename << "for writing.";
       userMessageAsStream << QObject::tr("Could not open \"%1\" for writing").arg(filename);
 
@@ -388,16 +438,33 @@ bool ImportExport::exportToFile(QString const & baseFolderPath, ImportExport::Li
       // TODO: This needs some more work.  For one thing, I would like to have a canonical order for exporting things,
       //       as it makes it easier to compare two sets of output (eg by different versions of the code).
       //
-      QSet<Fermentable  const *> const setOfFermentable   = makeSet(exportLists.fermentables , exportLists.recipes);
-      QSet<Hop          const *> const setOfHop           = makeSet(exportLists.hops         , exportLists.recipes);
-      QSet<Misc         const *> const setOfMisc          = makeSet(exportLists.miscs        , exportLists.recipes);
-      QSet<Yeast        const *> const setOfYeast         = makeSet(exportLists.yeasts       , exportLists.recipes);
+      QSet<Fermentable  const *>       setOfFermentable   = makeSet(exportLists.fermentables , exportLists.recipes);
+      QSet<Hop          const *>       setOfHop           = makeSet(exportLists.hops         , exportLists.recipes);
+      QSet<Misc         const *>       setOfMisc          = makeSet(exportLists.miscs        , exportLists.recipes);
+      QSet<Yeast        const *>       setOfYeast         = makeSet(exportLists.yeasts       , exportLists.recipes);
       QSet<Water        const *> const setOfWater         = makeSet(exportLists.waters       , exportLists.recipes);
       QSet<Style        const *> const setOfStyle         = makeSet(exportLists.styles       , exportLists.recipes);
       QSet<Equipment    const *> const setOfEquipment     = makeSet(exportLists.equipments   , exportLists.recipes);
       QSet<Mash         const *> const setOfMashes        = makeSet(exportLists.mashes       , exportLists.recipes);
       QSet<Boil         const *> const setOfBoils         = makeSet(exportLists.boils        , exportLists.recipes);
       QSet<Fermentation const *> const setOfFermentations = makeSet(exportLists.fermentations, exportLists.recipes);
+
+      //
+      // Similarly, a stock purchase refers to the ingredient it is for
+      //
+      auto addIngredientsOf = [](auto & ingredientSet, auto const * stockPurchases) {
+         if (stockPurchases) {
+            for (auto const * stockPurchase : *stockPurchases) {
+               if (auto const * ingredient = stockPurchase->ingredientRaw()) {
+                  ingredientSet.insert(ingredient);
+               }
+            }
+         }
+      };
+      addIngredientsOf(setOfFermentable, exportLists.stockPurchaseFermentables);
+      addIngredientsOf(setOfHop        , exportLists.stockPurchaseHops        );
+      addIngredientsOf(setOfMisc       , exportLists.stockPurchaseMiscs       );
+      addIngredientsOf(setOfYeast      , exportLists.stockPurchaseYeasts      );
 
       DotBeer::Exporter exporter(outFile, userMessageAsStream);
       if (!setOfFermentable  .isEmpty()) { exporter.add(baseFolderPath, setOfFermentable  .values()); }
@@ -411,11 +478,31 @@ bool ImportExport::exportToFile(QString const & baseFolderPath, ImportExport::Li
       if (!setOfBoils        .isEmpty()) { exporter.add(baseFolderPath, setOfBoils        .values()); }
       if (!setOfFermentations.isEmpty()) { exporter.add(baseFolderPath, setOfFermentations.values()); }
       if (exportLists.recipes && exportLists.recipes->size() > 0) { exporter.add(baseFolderPath, *exportLists.recipes); }
+      if (exportLists.stockPurchaseFermentables && !exportLists.stockPurchaseFermentables->isEmpty()) { exporter.add(baseFolderPath, *exportLists.stockPurchaseFermentables); }
+      if (exportLists.stockPurchaseHops         && !exportLists.stockPurchaseHops        ->isEmpty()) { exporter.add(baseFolderPath, *exportLists.stockPurchaseHops        ); }
+      if (exportLists.stockPurchaseMiscs        && !exportLists.stockPurchaseMiscs       ->isEmpty()) { exporter.add(baseFolderPath, *exportLists.stockPurchaseMiscs       ); }
+      if (exportLists.stockPurchaseYeasts       && !exportLists.stockPurchaseYeasts      ->isEmpty()) { exporter.add(baseFolderPath, *exportLists.stockPurchaseYeasts      ); }
 
-      exporter.close();
-      succeeded = true;
+      succeeded = exporter.close();
 
+   } else if (onlyStockPurchases) {
+      //
+      // Neither BeerJSON nor BeerXML has stock purchases.  We only offered dotBeer in the file dialog, but the user can
+      // still type a different extension.  Since there is nothing else to export, we export nothing.
+      //
+      qInfo() << Q_FUNC_INFO << "Not exporting stock purchases to" << filename << "as only dotBeer supports them";
+      userMessageAsStream <<
+         QObject::tr("Stock purchases can only be exported to dotBeer (.beer) files, so nothing was exported to "
+                     "\"%1\".").arg(filename);
    } else if (filename.endsWith(".json", Qt::CaseInsensitive)) {
+      if (exportLists.hasStockPurchases()) {
+         //
+         // Neither BeerJSON nor BeerXML has stock purchases, so we export everything else, and tell the user
+         //
+         qInfo() << Q_FUNC_INFO << "Not exporting stock purchases to" << filename << "as only dotBeer supports them";
+         userMessageAsStream <<
+            QObject::tr("Stock purchases were not exported, because only dotBeer (.beer) files support them.") << "\n";
+      }
       //
       // It's not strictly required by the BeerJSON standard, but we'll get a better export of Recipe if we also
       // explicitly export all the ingredients.  This is because, in BeerJSON (unlike BeerXML), the Recipe specification
@@ -456,9 +543,15 @@ bool ImportExport::exportToFile(QString const & baseFolderPath, ImportExport::Li
       if (exportLists.fermentations && exportLists.fermentations->size() > 0) { exporter.add(*exportLists.fermentations); }
       if (exportLists.recipes       && exportLists.recipes      ->size() > 0) { exporter.add(*exportLists.recipes      ); }
 
-      exporter.close();
-      succeeded = true;
+      succeeded = exporter.close();
+
    } else if (filename.endsWith(".xml", Qt::CaseInsensitive)) {
+      if (exportLists.hasStockPurchases()) {
+         // As above for BeerJSON
+         qInfo() << Q_FUNC_INFO << "Not exporting stock purchases to" << filename << "as only dotBeer supports them";
+         userMessageAsStream <<
+            QObject::tr("Stock purchases were not exported, because only dotBeer (.beer) files support them.") << "\n";
+      }
       BeerXML const & bxml = BeerXML::getInstance();
       // The slightly non-standard-XML format of BeerXML means the common bit (which gets written by createXmlFile) is
       // just at the start and there is no "closing" bit to write after we write all the data.
@@ -506,7 +599,23 @@ bool ImportExport::exportToFile(QString const & baseFolderPath, ImportExport::Li
    }
 
 
+   //
+   // Only now do we replace any existing file.  (QSaveFile::commit() also returns false if there was an error writing
+   // to the temporary file, so this catches eg running out of disk space.)
+   //
+   if (succeeded) {
+      succeeded = outFile.commit();
+      if (!succeeded) {
+         qWarning() << Q_FUNC_INFO << "Error writing" << filename << ":" << outFile.errorString();
+         userMessageAsStream << QObject::tr("Error writing \"%1\": %2").arg(filename, outFile.errorString());
+      }
+   } else {
+      // Leaves any existing file intact.  (Calling this if open() failed is harmless.)
+      outFile.cancelWriting();
+   }
+
    qDebug() << Q_FUNC_INFO << "Export" << (succeeded ? "succeeded" : "failed");
+   userMessageAsStream.flush();
    importExportMsg(ImportOrExport::EXPORT, filename, succeeded, userMessage);
 
    return succeeded;
@@ -547,4 +656,16 @@ template<> bool ImportExport::exportToFile(QString const & baseFolderPath, QList
 }
 template<> bool ImportExport::exportToFile(QString const & baseFolderPath, QList<Fermentation const *> const & items) {
    Lists const exportLists{.fermentations = &items}; return exportToFile(baseFolderPath, exportLists);
+}
+template<> bool ImportExport::exportToFile(QString const & baseFolderPath, QList<StockPurchaseFermentable const *> const & items) {
+   Lists const exportLists{.stockPurchaseFermentables = &items}; return exportToFile(baseFolderPath, exportLists);
+}
+template<> bool ImportExport::exportToFile(QString const & baseFolderPath, QList<StockPurchaseHop         const *> const & items) {
+   Lists const exportLists{.stockPurchaseHops         = &items}; return exportToFile(baseFolderPath, exportLists);
+}
+template<> bool ImportExport::exportToFile(QString const & baseFolderPath, QList<StockPurchaseMisc        const *> const & items) {
+   Lists const exportLists{.stockPurchaseMiscs        = &items}; return exportToFile(baseFolderPath, exportLists);
+}
+template<> bool ImportExport::exportToFile(QString const & baseFolderPath, QList<StockPurchaseYeast       const *> const & items) {
+   Lists const exportLists{.stockPurchaseYeasts       = &items}; return exportToFile(baseFolderPath, exportLists);
 }

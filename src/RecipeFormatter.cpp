@@ -320,7 +320,9 @@ public:
                      "<td class=\"value\">%2</td>"
                      "</tr>")
             .arg(tr("Pre-Boil Size"))
-            .arg(Measurement::displayAmount(Measurement::Amount{rec->boilVolume_l(), Measurement::Units::liters}));
+            .arg(Measurement::displayAmount(
+               Measurement::Amount{rec->calculatedPreBoilVolume_l(), Measurement::Units::liters}
+            ));
       // Second row: Boil Time and Efficiency
       body += QString("<tr>"
                      "<td align=\"left\" class=\"left\">%1</td>"
@@ -372,7 +374,7 @@ public:
       body += QString("<td align=\"right\" class=\"right\">%1</td>"
                      "<td class=\"value\">%2</td></tr>")
             .arg(displayMetricVolumes ? tr("Estimated calories (per 33 cl)") : tr("Estimated calories (per 12 oz)"))
-            .arg(Measurement::displayQuantity(displayMetricVolumes ? rec->caloriesPer33cl() : rec->caloriesPerUs12oz(), 0) );
+            .arg(Measurement::displayQuantity(rec->caloriesPerServing_kcal(displayMetricVolumes), 0) );
 
       body += "</table>";
 
@@ -393,7 +395,7 @@ public:
       value.append(QString("%1").arg(Measurement::displayAmount(Measurement::Amount{rec->finalVolume_l(),
                                                                                     Measurement::Units::liters})));
       entry.append(tr("Pre-Boil Size"));
-      value.append(QString("%1").arg(Measurement::displayAmount(Measurement::Amount{rec->boilVolume_l(),
+      value.append(QString("%1").arg(Measurement::displayAmount(Measurement::Amount{rec->calculatedPreBoilVolume_l(),
                                                                                     Measurement::Units::liters})));
       entry.append(tr("Boil Time"));
       value.append(
@@ -754,7 +756,7 @@ public:
                .arg(yeast->name())
                .arg(Yeast::typeDisplayNames[yeast->type()])
                .arg(Yeast::formDisplayNames[yeast->form()])
-               .arg(Measurement::displayAmount(yeastAddition->amount()))
+               .arg(yeast->displayAmount(yeastAddition->amount()))
                .arg(yeastAddition->step() > 1 ? tr("Secondary") : tr("Primary"));
       }
       ytable += "</table>";
@@ -784,7 +786,7 @@ public:
             names.append(yeast->name());
             types.append(Yeast::typeDisplayNames[yeast->type()]);
             forms.append(Yeast::formDisplayNames[yeast->form()]);
-            amounts.append(Measurement::displayAmount(yeastAddition->amount()));
+            amounts.append(yeast->displayAmount(yeastAddition->amount()));
             stages.append(yeastAddition->step() > 1 ? tr("Secondary") : tr("Primary"));
          }
 

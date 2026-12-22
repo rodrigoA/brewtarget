@@ -1,7 +1,7 @@
 /*======================================================================================================================
  * serialization/json/dotBeer/DotBeer.cpp is part of Brewtarget, and is copyright the following authors 2021-2026:
  *   • Matt Young <mfsy@yahoo.com>
- *   • Rodrigo F A <rodrigoandriollo@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -16,6 +16,7 @@
  =====================================================================================================================*/
 #include "serialization/json/dotBeer/DotBeer.h"
 
+#include <array>
 #include <cstdlib>
 
 // All the compilers we use on Linux and Windows support std::format, but we keep the feature test in case the standard
@@ -33,6 +34,7 @@
 #include <QApplication>
 #include <QDateTime>
 #include <QDebug>
+#include <QSet>
 #include <QString>
 #include <QTextStream>
 #include <QTimeZone>
@@ -42,6 +44,7 @@
 #include "calculations/IbuMethods.h"
 #include "database/ObjectStoreWrapper.h"
 #include "model/Boil.h"
+#include "model/BrewLog.h"
 #include "model/Equipment.h"
 #include "model/Fermentable.h"
 #include "model/Fermentation.h"
@@ -57,9 +60,15 @@
 #include "model/RecipeAdditionMisc.h"
 #include "model/RecipeAdditionYeast.h"
 #include "model/RecipeUtils.h"
+#include "model/StockPurchaseFermentable.h"
+#include "model/StockPurchaseHop.h"
+#include "model/StockPurchaseMisc.h"
+#include "model/StockPurchaseYeast.h"
+#include "model/StockUseIngredient.h"
 #include "model/Style.h"
 #include "model/Water.h"
 #include "model/Yeast.h"
+#include "serialization/ImportExport.h"
 #include "serialization/json/JsonCoding.h"
 #include "serialization/json/JsonMeasureableUnitsMapping.h"
 #include "serialization/json/JsonNamedEntityRecord.h"
@@ -72,8 +81,8 @@
 namespace {
    // See below for more comments on this.  If and when DotBeer evolves then we will want separate constants for
    // min/max versions we can read plus whatever version we write.
-   BtStringConst  const dotBeerVersionWeSupportAsString{"1.2.0"};
-   QVersionNumber const dotBeerVersionWeSupport        {1, 2, 0};
+   BtStringConst  const dotBeerVersionWeSupportAsString{"1.3.0"};
+   QVersionNumber const dotBeerVersionWeSupport        {1, 3, 0};
 
    auto const outputDocumentName = "DotBeer";
 
@@ -443,6 +452,7 @@ namespace {
       {JsonRecordDefinition::FieldType::Enum                      , "form"                       , PropertyNames::Yeast::form                     , &Yeast::formStringMapping},
       {JsonRecordDefinition::FieldType::String                    , "producer"                   , PropertyNames::Yeast::laboratory               },
       {JsonRecordDefinition::FieldType::String                    , "product_id"                 , PropertyNames::Yeast::productId                },
+      {JsonRecordDefinition::FieldType::OneOfMeasurementsWithUnits, "packet_size"                , PropertyNames::Yeast::packetSize               , &DOT_BEER_MASS_OR_VOLUME_UNIT_MAPPER}, // Added in dotBeer 1.3.0
       {JsonRecordDefinition::FieldType::MeasurementWithUnits      , "temperature_range/minimum"  , PropertyNames::Yeast::minTemperature_c         , &DOT_BEER_TEMPERATURE_UNIT_MAPPER},
       {JsonRecordDefinition::FieldType::MeasurementWithUnits      , "temperature_range/maximum"  , PropertyNames::Yeast::maxTemperature_c         , &DOT_BEER_TEMPERATURE_UNIT_MAPPER},
       {JsonRecordDefinition::FieldType::SingleUnitValue           , "alcohol_tolerance"          , PropertyNames::Yeast::alcoholTolerance_pct     , &DOT_BEER_PERCENT_UNIT           },
@@ -815,6 +825,8 @@ namespace {
       "brew_logs", // DotBeer record name (not actually used as BrewLog always part of a Recipe
       {
          // Type                                                 XPath                              Q_PROPERTY                                             Value Decoder
+         // A brew log needs a local ID so that stock uses can refer to it (see DOT_BEER_RECORD_DEFN<StockUseHop> etc)
+         {JsonRecordDefinition::FieldType::LocalId             , "local_id"                       , BtString::NULL_STR                                   },
          {JsonRecordDefinition::FieldType::String              , "batch_number"                   , PropertyNames::NamedEntity::name                     , {}, Serialization::emptyString()},
          {JsonRecordDefinition::FieldType::Date                , "brew_date"                      , PropertyNames::BrewLog::brewDate                     },
          {JsonRecordDefinition::FieldType::Date                , "ferment_date"                   , PropertyNames::BrewLog::fermentDate                  },
@@ -909,10 +921,16 @@ namespace {
          {JsonRecordDefinition::FieldType::LocalId             , "fermentation_id"        , PropertyNames::Recipe::fermentationId, &Fermentation::staticMetaObject},
          {JsonRecordDefinition::FieldType::LocalId             , "boil_id"                , PropertyNames::Recipe::boilId        , &Boil::staticMetaObject},
          {JsonRecordDefinition::FieldType::String              , "taste/notes"            , PropertyNames::Recipe::tasteNotes, {}, Serialization::emptyString()},
-         {JsonRecordDefinition::FieldType::Double              , "taste/rating"           , PropertyNames::Recipe::tasteRating},
+         //
+         // The taste rating is optional for us, but, if the (optional) taste object is present, it requires a
+         // rating.  Since taste/notes is always written (see above), we write 0 for an unset rating.  A rating of 0 is
+         // not realistic (even "Problematic" beers typically score more than that), so, on reading, we treat 0 as "not
+         // set".
+         //
+         {JsonRecordDefinition::FieldType::Double              , "taste/rating"           , PropertyNames::Recipe::tasteRating, {}, Serialization::NullSentinel{0.0}},
          // Note that we write this out but ignore it on reading in (by dint of the Recipe constructor not looking for
          // it in the NamedParameterBundle -- per comments in JsonRecord::load and XmlRecord::load).
-         {JsonRecordDefinition::FieldType::MeasurementWithUnits, "energy_content"         , PropertyNames::Recipe::caloriesPerUsPint, &DOT_BEER_ENERGY_PER_VOLUME_UNIT_MAPPER},
+         {JsonRecordDefinition::FieldType::MeasurementWithUnits, "energy_content"         , PropertyNames::Recipe::energyContent_kcalL, &DOT_BEER_ENERGY_PER_VOLUME_UNIT_MAPPER},
          {JsonRecordDefinition::FieldType::ListOfRecords       , "instructions"           , PropertyNames::Recipe::instructions, &DOT_BEER_RECORD_DEFN<Instruction>},
          {JsonRecordDefinition::FieldType::ListOfRecords       , "brew_logs"              , PropertyNames::Recipe::brewLogs    , &DOT_BEER_RECORD_DEFN<BrewLog>    },
       }
@@ -920,11 +938,149 @@ namespace {
 
 
    //»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»
+   // Field mappings for stock_uses DotBeer records -- see StockPurchase.beer.schema
+   //
+   // Note that what dotBeer calls `note` on a stock use, we call `comment` -- see comment in model/StockUse.h for why.
+   //»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»
+   std::initializer_list<JsonRecordDefinition::FieldDefinition> const DotBeer_StockUseCommon {
+      // Type                                    XPath          Q_PROPERTY                          Value Decoder
+      {JsonRecordDefinition::FieldType::String , "name"       , PropertyNames::NamedEntity::name  },
+      {JsonRecordDefinition::FieldType::Date   , "date"       , PropertyNames::StockUse::date     },
+      {JsonRecordDefinition::FieldType::Enum   , "reason"     , PropertyNames::StockUse::reason   , &StockUse::reasonStringMapping},
+      //
+      // If the brew log's recipe is not also being exported, then we can't write this -- see
+      // DotBeer::Exporter::close().  If its recipe was a duplicate on import, then we can't set it -- see
+      // JsonRecord::load().
+      //
+      {JsonRecordDefinition::FieldType::LocalId, "brew_log_id", PropertyNames::StockUse::brewLogId, &BrewLog::staticMetaObject},
+      {JsonRecordDefinition::FieldType::String , "note"       , PropertyNames::StockUse::comment  },
+   };
+
+   std::initializer_list<JsonRecordDefinition::FieldDefinition> const DotBeer_StockUse_MassOrVolume {
+      // Type                                                       XPath          Q_PROPERTY                               Value Decoder
+      {JsonRecordDefinition::FieldType::OneOfMeasurementsWithUnits, "amount_used", PropertyNames::StockUseBase::amountUsed, &DOT_BEER_MASS_OR_VOLUME_UNIT_MAPPER},
+   };
+
+   std::initializer_list<JsonRecordDefinition::FieldDefinition> const DotBeer_StockUse_MassVolumeOrCount {
+      // Type                                                       XPath          Q_PROPERTY                               Value Decoder
+      {JsonRecordDefinition::FieldType::OneOfMeasurementsWithUnits, "amount_used", PropertyNames::StockUseBase::amountUsed, &DOT_BEER_MASS_VOLUME_OR_COUNT_UNIT_MAPPER},
+   };
+
+   template<> JsonRecordDefinition const DOT_BEER_RECORD_DEFN<StockUseFermentable> {
+      std::in_place_type_t<StockUseFermentable>{},
+      "stock_uses", // DotBeer record name (not actually used as StockUseFermentable always part of a StockPurchaseFermentable)
+      {DotBeer_StockUseCommon, DotBeer_StockUse_MassOrVolume}
+   };
+   template<> JsonRecordDefinition const DOT_BEER_RECORD_DEFN<StockUseHop> {
+      std::in_place_type_t<StockUseHop>{},
+      "stock_uses", // DotBeer record name (not actually used as StockUseHop always part of a StockPurchaseHop)
+      {DotBeer_StockUseCommon, DotBeer_StockUse_MassOrVolume}
+   };
+   template<> JsonRecordDefinition const DOT_BEER_RECORD_DEFN<StockUseMisc> {
+      std::in_place_type_t<StockUseMisc>{},
+      "stock_uses", // DotBeer record name (not actually used as StockUseMisc always part of a StockPurchaseMisc)
+      {DotBeer_StockUseCommon, DotBeer_StockUse_MassVolumeOrCount}
+   };
+   template<> JsonRecordDefinition const DOT_BEER_RECORD_DEFN<StockUseYeast> {
+      std::in_place_type_t<StockUseYeast>{},
+      "stock_uses", // DotBeer record name (not actually used as StockUseYeast always part of a StockPurchaseYeast)
+      {DotBeer_StockUseCommon, DotBeer_StockUse_MassVolumeOrCount}
+   };
+
+   //»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»
+   // Field mappings for culture_stock_purchases, fermentable_stock_purchases, hop_stock_purchases, misc_stock_purchases
+   // DotBeer records -- see StockPurchase.beer.schema
+   //
+   // Notes:
+   //  - What dotBeer calls `amount_received`, we store in IngredientAmount::amount (see StockPurchaseBase::amountReceived)
+   //  - Per comment on StockPurchaseCommon in the schema, a stock purchase must have at least one of `date_ordered` and
+   //    `date_received`.  The stock purchase editors enforce this, but older data might not have either, in which case
+   //    we don't export the purchase -- see DotBeer::Exporter::add().
+   //  - Since dotBeer 1.3.0, `amount_received` is required, and zero means "nothing received yet", which matches our
+   //    model (where StockPurchaseBase::amountReceived is not optional).  For older files, where `amount_received` was
+   //    optional, see prepareStockPurchasesForImport().
+   //»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»
+   std::initializer_list<JsonRecordDefinition::FieldDefinition> const DotBeer_StockPurchaseCommon {
+      // Type                                           XPath               Q_PROPERTY                                     Value Decoder
+      {JsonRecordDefinition::FieldType::String        , "name"            , PropertyNames::NamedEntity::name             },
+      {JsonRecordDefinition::FieldType::Date          , "date_ordered"    , PropertyNames::StockPurchase::dateOrdered    },
+      {JsonRecordDefinition::FieldType::Date          , "date_received"   , PropertyNames::StockPurchase::dateReceived   },
+      {JsonRecordDefinition::FieldType::Date          , "date_best_before", PropertyNames::StockPurchase::dateBestBefore },
+      {JsonRecordDefinition::FieldType::String        , "supplier"        , PropertyNames::StockPurchase::supplier       },
+      {JsonRecordDefinition::FieldType::String        , "note"            , PropertyNames::StockPurchase::note           },
+      {JsonRecordDefinition::FieldType::CurrencyAmount, "purchase_price"  , PropertyNames::StockPurchase::purchasePrice  },
+      {JsonRecordDefinition::FieldType::CurrencyAmount, "purchase_tax"    , PropertyNames::StockPurchase::purchaseTax    },
+      {JsonRecordDefinition::FieldType::CurrencyAmount, "shipping_cost"   , PropertyNames::StockPurchase::shippingCost   },
+   };
+
+   std::initializer_list<JsonRecordDefinition::FieldDefinition> const DotBeer_StockPurchase_MassOrVolume {
+      // Type                                                       XPath              Q_PROPERTY                                     Value Decoder
+      {JsonRecordDefinition::FieldType::OneOfMeasurementsWithUnits, "amount_ordered" , PropertyNames::StockPurchaseBase::amountOrdered, &DOT_BEER_MASS_OR_VOLUME_UNIT_MAPPER},
+      {JsonRecordDefinition::FieldType::OneOfMeasurementsWithUnits, "amount_received", PropertyNames::IngredientAmount::amount        , &DOT_BEER_MASS_OR_VOLUME_UNIT_MAPPER},
+   };
+
+   std::initializer_list<JsonRecordDefinition::FieldDefinition> const DotBeer_StockPurchase_MassVolumeOrCount {
+      // Type                                                       XPath              Q_PROPERTY                                     Value Decoder
+      {JsonRecordDefinition::FieldType::OneOfMeasurementsWithUnits, "amount_ordered" , PropertyNames::StockPurchaseBase::amountOrdered, &DOT_BEER_MASS_VOLUME_OR_COUNT_UNIT_MAPPER},
+      {JsonRecordDefinition::FieldType::OneOfMeasurementsWithUnits, "amount_received", PropertyNames::IngredientAmount::amount        , &DOT_BEER_MASS_VOLUME_OR_COUNT_UNIT_MAPPER},
+   };
+
+   std::initializer_list<JsonRecordDefinition::FieldDefinition> const DotBeer_StockPurchaseFermentable_ExclBase {
+      // Type                                                 XPath             Q_PROPERTY                                       Value Decoder
+      {JsonRecordDefinition::FieldType::LocalId             , "fermentable_id", PropertyNames::IngredientAmount::ingredientId  , &Fermentable::staticMetaObject},
+      // As for Fermentable, we read and write color_srm, even though we store color_lovibond
+      {JsonRecordDefinition::FieldType::MeasurementWithUnits, "color"         , PropertyNames::StockPurchaseFermentable::color_srm, &DOT_BEER_COLOR_UNIT_MAPPER}, // Added in dotBeer 1.3.0
+      {JsonRecordDefinition::FieldType::ListOfRecords       , "stock_uses"    , PropertyNames::StockPurchaseBase::changes      , &DOT_BEER_RECORD_DEFN<StockUseFermentable>},
+   };
+   template<> JsonRecordDefinition const DOT_BEER_RECORD_DEFN<StockPurchaseFermentable> {
+      std::in_place_type_t<StockPurchaseFermentable>{},
+      "fermentable_stock_purchases", // DotBeer record name
+      {DotBeer_StockPurchaseCommon, DotBeer_StockPurchase_MassOrVolume, DotBeer_StockPurchaseFermentable_ExclBase}
+   };
+
+   std::initializer_list<JsonRecordDefinition::FieldDefinition> const DotBeer_StockPurchaseHop_ExclBase {
+      // Type                                            XPath         Q_PROPERTY                                     Value Decoder
+      {JsonRecordDefinition::FieldType::LocalId        , "hop_id"    , PropertyNames::IngredientAmount::ingredientId, &Hop::staticMetaObject},
+      {JsonRecordDefinition::FieldType::String         , "year"      , PropertyNames::StockPurchaseHop::year        },                            // Added in dotBeer 1.3.0
+      {JsonRecordDefinition::FieldType::SingleUnitValue, "alpha_acid", PropertyNames::StockPurchaseHop::alpha_pct   , &DOT_BEER_PERCENT_UNIT},    // Added in dotBeer 1.3.0
+      {JsonRecordDefinition::FieldType::Enum           , "form"      , PropertyNames::StockPurchaseHop::form        , &Hop::formStringMapping},   // Added in dotBeer 1.3.0
+      {JsonRecordDefinition::FieldType::ListOfRecords  , "stock_uses", PropertyNames::StockPurchaseBase::changes    , &DOT_BEER_RECORD_DEFN<StockUseHop>},
+   };
+   template<> JsonRecordDefinition const DOT_BEER_RECORD_DEFN<StockPurchaseHop> {
+      std::in_place_type_t<StockPurchaseHop>{},
+      "hop_stock_purchases", // DotBeer record name
+      {DotBeer_StockPurchaseCommon, DotBeer_StockPurchase_MassOrVolume, DotBeer_StockPurchaseHop_ExclBase}
+   };
+
+   std::initializer_list<JsonRecordDefinition::FieldDefinition> const DotBeer_StockPurchaseMisc_ExclBase {
+      // Type                                          XPath         Q_PROPERTY                                     Value Decoder
+      {JsonRecordDefinition::FieldType::LocalId      , "misc_id"   , PropertyNames::IngredientAmount::ingredientId, &Misc::staticMetaObject},
+      {JsonRecordDefinition::FieldType::ListOfRecords, "stock_uses", PropertyNames::StockPurchaseBase::changes    , &DOT_BEER_RECORD_DEFN<StockUseMisc>},
+   };
+   template<> JsonRecordDefinition const DOT_BEER_RECORD_DEFN<StockPurchaseMisc> {
+      std::in_place_type_t<StockPurchaseMisc>{},
+      "misc_stock_purchases", // DotBeer record name
+      {DotBeer_StockPurchaseCommon, DotBeer_StockPurchase_MassVolumeOrCount, DotBeer_StockPurchaseMisc_ExclBase}
+   };
+
+   std::initializer_list<JsonRecordDefinition::FieldDefinition> const DotBeer_StockPurchaseYeast_ExclBase {
+      // Type                                          XPath         Q_PROPERTY                                     Value Decoder
+      {JsonRecordDefinition::FieldType::LocalId      , "culture_id", PropertyNames::IngredientAmount::ingredientId, &Yeast::staticMetaObject},
+      {JsonRecordDefinition::FieldType::ListOfRecords, "stock_uses", PropertyNames::StockPurchaseBase::changes    , &DOT_BEER_RECORD_DEFN<StockUseYeast>},
+   };
+   template<> JsonRecordDefinition const DOT_BEER_RECORD_DEFN<StockPurchaseYeast> {
+      std::in_place_type_t<StockPurchaseYeast>{},
+      "culture_stock_purchases", // DotBeer record name
+      {DotBeer_StockPurchaseCommon, DotBeer_StockPurchase_MassVolumeOrCount, DotBeer_StockPurchaseYeast_ExclBase}
+   };
+
+   //»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»
    // Field mappings for root of DotBeer document
    //
    // Note that the order is important here: the "recipes" entry needs to be after all the things that a recipe could
-   // reference.  (We don't care about the order in which records & fields are written in the file; it's just that, when
-   // we read a file in, we need to read the recipes records last.)
+   // reference, and the stock purchases need to come after recipes (as stock uses can refer to brew logs, which are
+   // inside recipes) and ingredients.  (We don't care about the order in which records & fields are written in the
+   // file; it's just that, when we read a file in, we need to read the stock purchases last.)
    //»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»»
    JsonRecordDefinition const DOT_BEER_RECORD_DEFN_ROOT {
       "DotBeer", // DotBeer record name
@@ -947,6 +1103,10 @@ namespace {
          {JsonRecordDefinition::FieldType::ListOfRecords   , "fermentations", BtString::NULL_STR  , &DOT_BEER_RECORD_DEFN<Fermentation>},
          {JsonRecordDefinition::FieldType::ListOfRecords   , "equipments"   , BtString::NULL_STR  , &DOT_BEER_RECORD_DEFN<Equipment   >},
          {JsonRecordDefinition::FieldType::ListOfRecords   , "recipes"      , BtString::NULL_STR  , &DOT_BEER_RECORD_DEFN<Recipe      >},
+         {JsonRecordDefinition::FieldType::ListOfRecords   , "culture_stock_purchases"    , BtString::NULL_STR, &DOT_BEER_RECORD_DEFN<StockPurchaseYeast      >},
+         {JsonRecordDefinition::FieldType::ListOfRecords   , "fermentable_stock_purchases", BtString::NULL_STR, &DOT_BEER_RECORD_DEFN<StockPurchaseFermentable>},
+         {JsonRecordDefinition::FieldType::ListOfRecords   , "hop_stock_purchases"        , BtString::NULL_STR, &DOT_BEER_RECORD_DEFN<StockPurchaseHop        >},
+         {JsonRecordDefinition::FieldType::ListOfRecords   , "misc_stock_purchases"       , BtString::NULL_STR, &DOT_BEER_RECORD_DEFN<StockPurchaseMisc       >},
       },
       JsonRecordDefinition::RecordType::Normal
    };
@@ -962,6 +1122,54 @@ namespace {
    };
 
    //=-=-=-=-=-=-=-=-
+
+   //! The top-level lists of stock purchases in a dotBeer file
+   std::array<char const *, 4> const stockPurchaseListNames {
+      "culture_stock_purchases", "fermentable_stock_purchases", "hop_stock_purchases", "misc_stock_purchases"
+   };
+
+   /**
+    * \brief Before dotBeer 1.3.0, a stock purchase could have `amount_ordered` without `amount_received` (eg if it had
+    *        been ordered but not yet received).  From 1.3.0, `amount_received` is required, with zero meaning "nothing
+    *        received yet", which is also how our model works (see \c StockPurchaseBase::amountReceived).  So, before
+    *        reading a file in, we fill in any missing `amount_received`: if there is a `date_received`, the stock
+    *        has arrived, and we assume what was received is what was ordered; otherwise, we set it to zero (in the units
+    *        of `amount_ordered`).
+    *
+    *        NB: This is called before the document is validated against the schema, so we can't assume anything about
+    *            its structure.  (Adding `amount_received` in this way does not stop an otherwise valid document being
+    *            valid.)
+    */
+   void prepareStockPurchasesForImport(boost::json::value & document) {
+      auto * root = document.is_object() ? document.as_object().if_contains("DotBeer") : nullptr;
+      if (!root || !root->is_object()) {
+         return;
+      }
+      for (char const * const listName : stockPurchaseListNames) {
+         auto * purchases = root->as_object().if_contains(listName);
+         if (!purchases || !purchases->is_array()) {
+            continue;
+         }
+         for (auto & purchase : purchases->as_array()) {
+            if (!purchase.is_object()) {
+               continue;
+            }
+            auto & purchaseObject = purchase.as_object();
+            if (!purchaseObject.contains("amount_received")) {
+               if (auto const * amountOrdered = purchaseObject.if_contains("amount_ordered")) {
+                  // Take a copy before inserting, as inserting into the object can invalidate amountOrdered.  (NB: We
+                  // must not use braces here, as boost::json::value{x} makes an array containing x!)
+                  boost::json::value amountReceived(*amountOrdered);
+                  if (!purchaseObject.contains("date_received") && amountReceived.is_object()) {
+                     amountReceived.as_object()["value"] = 0.0;
+                  }
+                  purchaseObject["amount_received"] = amountReceived;
+               }
+            }
+         }
+      }
+      return;
+   }
 
    /**
     * \brief This function first validates the input file against a JSON schema (https://json-schema.org/)
@@ -1073,6 +1281,8 @@ namespace {
       // line.
 //      qDebug() << Q_FUNC_INFO << "JSON file read in is:" << inputDocument;
 
+      prepareStockPurchasesForImport(inputDocument);
+
       QString loadMessage;
       QTextStream loadMessageStream{&loadMessage};
       bool const succeeded = DOT_BEER_1_CODING.validateLoadAndStoreInDb(targetFolderPath,
@@ -1092,25 +1302,7 @@ namespace {
 bool DotBeer::import(QString const & targetFolderPath,
                      QString const & filename,
                      QTextStream & userMessage) {
-   // .:TODO:. This wrapper code is about the same as in BeerXML::importFromXML(), so let's try to pull out the common
-   //          bits to one place.
-
-   //
-   // During importation, we do not want automatic versioning turned on because, during the process of reading in a
-   // Recipe we'll end up creating load of versions of it.  The magic of RAII means it's a one-liner to suspend
-   // automatic versioning, in an exception-safe way, until the end of this function.
-   //
-   RecipeUtils::SuspendRecipeVersioning suspendRecipeVersioning;
-
-   //
-   // Slightly more manually, we also change the cursor to show "busy" while we're doing the import as, for large
-   // imports, processing can take a few seconds or so.
-   //
-   QApplication::setOverrideCursor(Qt::WaitCursor);
-   QApplication::processEvents();
-   bool const result = validateAndLoad(targetFolderPath, filename, userMessage);
-   QApplication::restoreOverrideCursor();
-   return result;
+   return ImportExport::runImport([&]() { return validateAndLoad(targetFolderPath, filename, userMessage); });
 }
 
 namespace {
@@ -1325,11 +1517,12 @@ namespace DotBeer {
        * Constructor
        */
       impl(Exporter & self,
-         QFile & outFile,
+         QFileDevice & outFile,
          QTextStream & userMessage) : self{self},
                                       outFile{outFile},
                                       userMessage{userMessage},
                                       writtenToFile{false},
+                                      failed{false},
                                       outputDocument{} {
          // See comment above about std::format
          std::string const outputBy{
@@ -1359,33 +1552,115 @@ namespace DotBeer {
        */
       ~impl() = default;
 
+      /**
+       * \brief A stock use can refer to the brew log in which the stock was used, but brew logs are inside recipes.  If
+       *        the recipe has not been exported in the same file, then the reference would not be valid, so we remove
+       *        it (and tell the user).
+       *
+       *        This needs to be done once everything has been added, which is why it is called from \c close().
+       */
+      void removeDanglingBrewLogReferences() {
+         auto & root = this->outputDocument[outputDocumentName].as_object();
+
+         QSet<QString> brewLogIds;
+         if (auto const * recipes = root.if_contains("recipes"); recipes && recipes->is_array()) {
+            for (auto const & recipe : recipes->as_array()) {
+               auto const * brewLogs = recipe.as_object().if_contains("brew_logs");
+               if (!brewLogs || !brewLogs->is_array()) {
+                  continue;
+               }
+               for (auto const & brewLog : brewLogs->as_array()) {
+                  if (auto const * localId = brewLog.as_object().if_contains("local_id"); localId && localId->is_string()) {
+                     brewLogIds.insert(QString::fromUtf8(localId->as_string().c_str()));
+                  }
+               }
+            }
+         }
+
+         int numRemoved = 0;
+         for (char const * const listName : stockPurchaseListNames) {
+            auto * purchases = root.if_contains(listName);
+            if (!purchases || !purchases->is_array()) {
+               continue;
+            }
+            for (auto & purchase : purchases->as_array()) {
+               auto * stockUses = purchase.as_object().if_contains("stock_uses");
+               if (!stockUses || !stockUses->is_array()) {
+                  continue;
+               }
+               for (auto & stockUse : stockUses->as_array()) {
+                  auto & stockUseObject = stockUse.as_object();
+                  if (auto const * brewLogId = stockUseObject.if_contains("brew_log_id");
+                      brewLogId && brewLogId->is_string() &&
+                      !brewLogIds.contains(QString::fromUtf8(brewLogId->as_string().c_str()))) {
+                     stockUseObject.erase("brew_log_id");
+                     ++numRemoved;
+                  }
+               }
+            }
+         }
+
+         if (numRemoved > 0) {
+            qInfo() <<
+               Q_FUNC_INFO << "Removed" << numRemoved << "reference(s) from stock uses to brew logs of recipes not being "
+               "exported";
+            this->userMessage <<
+               QObject::tr("%n stock use(s) referred to a brew log of a recipe that was not exported with them, so those "
+                           "references to brew logs were not written.", "", numRemoved) << "\n";
+         }
+         return;
+      }
+
       Exporter & self;
-      QFile & outFile;
+      QFileDevice & outFile;
       QTextStream & userMessage;
       bool writtenToFile;
+      //! Set if anything went wrong, in which case we don't write anything (more) to the file
+      bool failed;
 
       boost::json::object outputDocument;
 
    };
 
-   Exporter::Exporter(QFile & outFile, QTextStream & userMessage) :
+   Exporter::Exporter(QFileDevice & outFile, QTextStream & userMessage) :
       pimpl{std::make_unique<impl>(*this, outFile, userMessage)} {
       return;
    }
 
    Exporter::~Exporter() {
-      this->close();
+      (void)this->close();
       return;
    }
 
    template<class NE> void Exporter::add(QString const & baseFolderPath,
                                          QList<NE const *> const & nes) {
+      if (this->pimpl->failed) {
+         return;
+      }
+
       // Any corrections we make in prepareForExport should not create new versions of Recipes
       RecipeUtils::SuspendRecipeVersioning suspendRecipeVersioning;
 
       QList< std::shared_ptr<NamedEntity> > objectsToWrite;
       objectsToWrite.reserve(nes.size());
       for (NE const * ne : nes) {
+         //
+         // The dotBeer schema requires a stock purchase to have at least one of date ordered and date received.  The
+         // stock purchase editors enforce this, but older data might not satisfy it, and there's no sensible date we
+         // could make up, so we leave such purchases out (and tell the user).
+         //
+         if constexpr (IsBaseClassTemplateOf<StockPurchaseBase, NE>) {
+            if (!ne->dateOrdered() && !ne->dateReceived()) {
+               qWarning() <<
+                  Q_FUNC_INFO << "Not exporting" << NE::staticMetaObject.className() << "#" << ne->key() << "(" <<
+                  ne->name() << ") as it has neither date ordered nor date received";
+               this->pimpl->userMessage <<
+                  QObject::tr("Stock purchase \"%1\" was not exported, because it has neither an order date nor a "
+                              "received date.").arg(ne->name()) << "\n";
+               continue;
+            }
+         }
+
          //
          // We have to cast away const on ne, as otherwise we'll end up with static_pointer to const that's harder to
          // cast away.  Or we'd have to write const and non-const versions of all the functions we're calling, which
@@ -1396,8 +1671,16 @@ namespace DotBeer {
          prepareForExport(*neToWrite);
          objectsToWrite.append(std::static_pointer_cast<NamedEntity>(neToWrite));
       }
+      if (objectsToWrite.isEmpty()) {
+         // Eg if we skipped all the stock purchases above.  (An empty list would be valid, but it's tidier to omit it.)
+         return;
+      }
       boost::json::array outputArray;
-      JsonRecord::listToJson(baseFolderPath, objectsToWrite, outputArray, DOT_BEER_1_CODING, DOT_BEER_RECORD_DEFN<NE>);
+      if (!JsonRecord::listToJson(baseFolderPath, objectsToWrite, outputArray, DOT_BEER_1_CODING,
+                                  DOT_BEER_RECORD_DEFN<NE>, this->pimpl->userMessage)) {
+         this->pimpl->failed = true;
+         return;
+      }
       tidyJson<NE>(outputArray);
       this->pimpl->outputDocument[outputDocumentName].get_object()[*DOT_BEER_RECORD_DEFN<NE>.m_recordName] = outputArray;
       return;
@@ -1420,18 +1703,33 @@ namespace DotBeer {
    template void Exporter::add(QString const & baseFolderPath, QList<Boil         const *> const & nes);
    template void Exporter::add(QString const & baseFolderPath, QList<Equipment    const *> const & nes);
    template void Exporter::add(QString const & baseFolderPath, QList<Recipe      const *> const & nes);
+   template void Exporter::add(QString const & baseFolderPath, QList<StockPurchaseFermentable const *> const & nes);
+   template void Exporter::add(QString const & baseFolderPath, QList<StockPurchaseHop         const *> const & nes);
+   template void Exporter::add(QString const & baseFolderPath, QList<StockPurchaseMisc        const *> const & nes);
+   template void Exporter::add(QString const & baseFolderPath, QList<StockPurchaseYeast       const *> const & nes);
 
-   void Exporter::close() {
-      if (this->pimpl->writtenToFile) {
-         return;
+   bool Exporter::close() {
+      if (this->pimpl->failed) {
+         return false;
       }
+      if (this->pimpl->writtenToFile) {
+         return true;
+      }
+
+      this->pimpl->removeDanglingBrewLogReferences();
 
       OStreamWriterForQFile outStream(this->pimpl->outFile);
       JsonUtils::serialize(outStream, this->pimpl->outputDocument, "  ");
 
+      if (this->pimpl->outFile.error() != QFileDevice::NoError || !this->pimpl->outFile.flush()) {
+         qWarning() << Q_FUNC_INFO << "Error writing to file:" << this->pimpl->outFile.errorString();
+         this->pimpl->userMessage << this->pimpl->outFile.errorString();
+         this->pimpl->failed = true;
+         return false;
+      }
       this->pimpl->writtenToFile = true;
 
-      return;
+      return true;
    }
 
 }

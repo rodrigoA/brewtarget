@@ -208,7 +208,6 @@ namespace {
          {ObjectStore::FieldType::Double, {"color_lovibond"           }, PropertyNames::Fermentable::color_lovibond            },
          {ObjectStore::FieldType::Double, {"diastatic_power"          }, PropertyNames::Fermentable::diastaticPower_lintner    },
          {ObjectStore::FieldType::Enum  , {"ftype"                    }, PropertyNames::Fermentable::type                      , &Fermentable::typeStringMapping},
-         {ObjectStore::FieldType::Double, {"ibu_gal_per_lb"           }, PropertyNames::Fermentable::ibuGalPerLb               },
          {ObjectStore::FieldType::Double, {"max_in_batch"             }, PropertyNames::Fermentable::maxInBatch_pct            },
          {ObjectStore::FieldType::Double, {"moisture"                 }, PropertyNames::Fermentable::moisture_pct              },
          {ObjectStore::FieldType::String, {"notes"                    }, PropertyNames::Fermentable::notes                     },
@@ -552,6 +551,9 @@ namespace {
          {ObjectStore::FieldType::Bool  , {"killer_producing_k28_toxin"  }, PropertyNames::Yeast::killerProducingK28Toxin         },
          {ObjectStore::FieldType::Bool  , {"killer_producing_klus_toxin" }, PropertyNames::Yeast::killerProducingKlusToxin        },
          {ObjectStore::FieldType::Bool  , {"killer_neutral"              }, PropertyNames::Yeast::killerNeutral                   },
+         // ⮜⮜⮜ All below are our own extensions -- ie not in BeerXML or BeerJSON ⮞⮞⮞
+         {ObjectStore::FieldType::Double, {"packet_size_quantity"        }, PropertyNames::Yeast::packetSizeQuantity              },
+         {ObjectStore::FieldType::Unit  , {"packet_size_unit"            }, PropertyNames::Yeast::packetSizeUnit                  , &Measurement::Units::unitStringMapping},
       },
       {&NAMED_ENTITY_COMMON_FIELDS}
    };
@@ -750,9 +752,6 @@ namespace {
          {ObjectStore::FieldType::Int   , {"recipe_id"    }, PropertyNames::EnumeratedBase::ownerId   , &PRIMARY_TABLE<Recipe>},
          {ObjectStore::FieldType::Int   , {"step_number"  }, PropertyNames::EnumeratedBase::sequenceNumber},
          {ObjectStore::FieldType::String, {"directions"   }, PropertyNames::Instruction::directions   },
-         {ObjectStore::FieldType::Bool  , {"has_timer"    }, PropertyNames::Instruction::hasTimer     },
-         {ObjectStore::FieldType::String, {"timer_value"  }, PropertyNames::Instruction::timerValue   },
-         {ObjectStore::FieldType::Bool  , {"completed"    }, PropertyNames::Instruction::completed    },
          {ObjectStore::FieldType::Double, {"interval_mins"}, PropertyNames::Instruction::interval_mins},
       },
       {&NAMED_ENTITY_COMMON_FIELDS}

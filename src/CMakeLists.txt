@@ -61,6 +61,7 @@ set(filesToCompile_cpp
     ${repoDir}/src/Logging.cpp
     ${repoDir}/src/MainWindow.cpp
     ${repoDir}/src/MashAutoAdjuster.cpp
+    ${repoDir}/src/NewRecipeDialog.cpp
     ${repoDir}/src/OptionDialog.cpp
     ${repoDir}/src/PersistentSettings.cpp
     ${repoDir}/src/PrintAndPreviewDialog.cpp
@@ -78,6 +79,8 @@ set(filesToCompile_cpp
     ${repoDir}/src/calculations/ColorMethods.cpp
     ${repoDir}/src/calculations/IbuMethods.cpp
     ${repoDir}/src/calculations/MashFermentability.cpp
+    ${repoDir}/src/calculations/Priming.cpp
+    ${repoDir}/src/calculations/RefractometerMethods.cpp
     ${repoDir}/src/catalogs/BoilCatalog.cpp
     ${repoDir}/src/catalogs/EquipmentCatalog.cpp
     ${repoDir}/src/catalogs/FermentableCatalog.cpp
