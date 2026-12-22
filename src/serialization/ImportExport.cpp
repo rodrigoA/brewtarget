@@ -19,6 +19,7 @@
 
 #include <QApplication>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QMessageBox>
 #include <QObject>
 #include <QSaveFile>
@@ -46,6 +47,7 @@
 #include "serialization/json/dotBeer/DotBeer.h"
 #include "serialization/xml/BeerXml.h"
 #include "utils/NoCopy.h"
+#include "widgets/ImportProgressDialog.h"
 
 namespace {
    enum class ImportOrExport {
@@ -368,6 +370,12 @@ ImportExport::ImportResult ImportExport::importFromFile(QString const & targetFo
    return {filename, succeeded, userMessage};
 }
 
+QString ImportExport::ImportResult::formattedReport() const {
+   QString const name = QFileInfo{this->fileName}.fileName();
+   QString const heading = this->succeeded ? name : QObject::tr("Failed to import %1").arg(name);
+   return heading + "\n" + this->report;
+}
+
 bool ImportExport::importFromFiles(QString const & targetFolderPath, std::optional<QStringList> inputFiles) {
    if (!inputFiles) {
       inputFiles = selectFiles(ImportOrExport::IMPORT);
@@ -376,16 +384,38 @@ bool ImportExport::importFromFiles(QString const & targetFolderPath, std::option
       return false;
    }
 
-   bool allSucceeded = true;
-   for (QString const & filename : *inputFiles) {
-      auto const result = importFromFile(targetFolderPath, filename);
-      importExportMsg(ImportOrExport::IMPORT, result.fileName, result.succeeded, result.report);
-      allSucceeded &= result.succeeded;
+   int const total = inputFiles->size();
+   std::optional<ImportProgressDialog> dialog;
+   if (total > 1 && Application::isInteractive()) {
+      dialog.emplace(ImportProgressDialog::Mode::Manual, total, QApplication::activeWindow());
    }
 
-   MainWindow::instance().showChanges();
+   int imported = 0;
+   QStringList reports;
+   for (int index = 0; index < total; ++index) {
+      auto const & filename = inputFiles->at(index);
+      if (dialog) {
+         dialog->importing(index + 1, QFileInfo{filename}.fileName());
+      }
 
-   return allSucceeded;
+      auto const result = importFromFile(targetFolderPath, filename);
+      if (result.succeeded) {
+         ++imported;
+      }
+      if (dialog) {
+         reports << result.formattedReport();
+         dialog->fileFinished(index + 1);
+      } else {
+         importExportMsg(ImportOrExport::IMPORT, result.fileName, result.succeeded, result.report);
+      }
+   }
+
+   bool const succeeded = imported == total;
+   if (dialog) {
+      dialog->showSummary(succeeded, imported, reports);
+   }
+   MainWindow::instance().showChanges();
+   return succeeded;
 }
 
 bool ImportExport::exportToFile(QString const & baseFolderPath, ImportExport::Lists const & exportLists) {

@@ -20,18 +20,11 @@
 
 #include <QApplication>
 #include <QDebug>
-#include <QDialog>
-#include <QDialogButtonBox>
 #include <QDir>
-#include <QLabel>
 #include <QMessageBox>
-#include <QPlainTextEdit>
-#include <QProgressBar>
-#include <QPushButton>
 #include <QSplashScreen>
 #include <QSqlDatabase>
 #include <QSqlQuery>
-#include <QVBoxLayout>
 
 #include "Application.h"
 #include "config.h"
@@ -40,6 +33,7 @@
 #include "model/Folder.h"
 #include "model/Recipe.h"
 #include "serialization/ImportExport.h"
+#include "widgets/ImportProgressDialog.h"
 
 namespace {
    char const * const FOLDER_PATH_FOR_SUPPLIED_RECIPES = CONFIG_APPLICATION_NAME_LC;
@@ -55,111 +49,11 @@ namespace {
       return nullptr;
    }
 
-   class ImportProgressDialog : public QDialog {
-   public:
-      explicit ImportProgressDialog(int total) :
-         QDialog{splashScreen(), Qt::WindowStaysOnTopHint},
-         status{new QLabel{this}},
-         fileName{new QLabel{this}},
-         progress{new QProgressBar{this}},
-         details{new QPlainTextEdit{this}},
-         buttons{new QDialogButtonBox{QDialogButtonBox::Close, this}} {
-         this->setWindowTitle(QObject::tr("Importing default content"));
-         this->setModal(true);
-         this->setMinimumWidth(420);
-         this->setWindowFlag(Qt::WindowContextHelpButtonHint, false);
-         this->status->setWordWrap(true);
-         this->fileName->setWordWrap(true);
-         this->fileName->setTextFormat(Qt::PlainText);
-         this->progress->setRange(0, total);
-         this->progress->setValue(0);
-         this->details->setReadOnly(true);
-         this->details->hide();
-         this->toggleDetails = this->buttons->addButton(QObject::tr("Show details"), QDialogButtonBox::ActionRole);
-         this->toggleDetails->setCheckable(true);
-         this->toggleDetails->hide();
-         this->buttons->button(QDialogButtonBox::Close)->setEnabled(false);
-
-         auto * layout = new QVBoxLayout{this};
-         layout->addWidget(this->status);
-         layout->addWidget(this->fileName);
-         layout->addWidget(this->progress);
-         layout->addWidget(this->details);
-         layout->addWidget(this->buttons);
-         connect(this->buttons, &QDialogButtonBox::rejected, this, [this]() { this->reject(); });
-         connect(this->toggleDetails, &QPushButton::toggled, this, [this](bool visible) {
-            this->details->setVisible(visible);
-            this->toggleDetails->setText(visible ? QObject::tr("Hide details") : QObject::tr("Show details"));
-            this->adjustSize();
-         });
-      }
-
-      void importing(int number, QString const & name) {
-         this->status->setText(QObject::tr("Importing file %1 of %2").arg(number).arg(this->progress->maximum()));
-         this->fileName->setText(name);
-         this->fileName->show();
-         this->show();
-         this->raise();
-         QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-      }
-
-      void fileFinished(int number) {
-         this->progress->setValue(number);
-      }
-
-      void finalizing() {
-         this->status->setText(QObject::tr("Finalizing"));
-         this->fileName->hide();
-         QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-      }
-
-      void showSummary(bool succeeded, int imported, QStringList const & reports) {
-         this->setWindowTitle(succeeded ? QObject::tr("Default content updated") :
-                                          QObject::tr("Default content update incomplete"));
-         int const total = this->progress->maximum();
-         QString const summary = succeeded
-            ? (total == 1
-                  ? QObject::tr("Default content updated — %1 of 1 file imported").arg(imported)
-                  : QObject::tr("Default content updated — %1 of %2 files imported").arg(imported).arg(total))
-            : (total == 1
-                  ? QObject::tr("Default content update incomplete — %1 of 1 file imported").arg(imported)
-                  : QObject::tr("Default content update incomplete — %1 of %2 files imported").arg(imported).arg(total));
-         this->status->setText(summary);
-         this->fileName->hide();
-         this->details->setPlainText(reports.join("\n\n"));
-         this->toggleDetails->show();
-         this->toggleDetails->setChecked(!succeeded);
-         this->buttons->button(QDialogButtonBox::Close)->setEnabled(true);
-         this->buttons->button(QDialogButtonBox::Close)->setFocus();
-         this->raise();
-         this->exec();
-      }
-
-      void reject() override {
-         // Importers also process Qt events. Ignore Escape and window-manager close requests until the summary.
-         if (this->buttons->button(QDialogButtonBox::Close)->isEnabled()) {
-            QDialog::reject();
-         }
-      }
-
-   private:
-      QLabel * status;
-      QLabel * fileName;
-      QProgressBar * progress;
-      QPlainTextEdit * details;
-      QDialogButtonBox * buttons;
-      QPushButton * toggleDetails = nullptr;
-   };
-
    // Recipes supplied in "New ⭐/default" belong in the application's top-level recipe folder.
    bool organizeExampleRecipes(QSqlDatabase & db) {
       QString const path = FolderCommon::joinPaths(importFolderPath, "default");
       auto * source = Folder<Recipe>::get(path);
-      if (!source) {
-         return true;
-      }
-
-      auto const recipes = source->children<Recipe>();
+      auto const recipes = source ? source->children<Recipe>() : QList<std::shared_ptr<Recipe>>{};
       if (!recipes.isEmpty()) {
          Folder<Recipe>::ensure(FOLDER_PATH_FOR_SUPPLIED_RECIPES);
          auto const * destination = Folder<Recipe>::get(FOLDER_PATH_FOR_SUPPLIED_RECIPES);
@@ -170,16 +64,29 @@ namespace {
             recipe->setContainedInFolderId(destination->key());
          }
 
-         // The setter updates the in-memory object even when its database write fails. Keep the source folder
-         // for the next startup if any of the recipes are still there on disk.
+         // The setter updates the in-memory object even when its database write fails. Put those recipes back in
+         // the source folder in memory so this process still sees them there, and keep the folder for a retry.
          QSqlQuery remaining{db};
-         remaining.prepare("SELECT COUNT(*) FROM recipe WHERE contained_in_folder_id = ?");
+         remaining.prepare("SELECT id FROM recipe WHERE contained_in_folder_id = ?");
          remaining.addBindValue(source->key());
-         if (!remaining.exec() || !remaining.next() || remaining.value(0).toInt() != 0) {
+         if (!remaining.exec()) {
+            return false;
+         }
+         QList<int> stillInSource;
+         while (remaining.next()) {
+            stillInSource.append(remaining.value(0).toInt());
+         }
+         if (!stillInSource.isEmpty()) {
+            for (auto const & recipe : recipes) {
+               if (stillInSource.contains(recipe->key())) {
+                  recipe->setContainedInFolderId(source->key());
+               }
+            }
             return false;
          }
       }
 
+      // A previous attempt may have removed the child before the database refused to remove its parent.
       for (auto * folder : {source, Folder<Recipe>::get(importFolderPath)}) {
          if (folder && folder->empty()) {
             int const id = folder->key();
@@ -198,7 +105,7 @@ namespace {
       int const total = DefaultContentLoader::availableContentVersion - alreadyLoaded;
       std::unique_ptr<ImportProgressDialog> dialog;
       if (Application::isInteractive() && !Application::isScreenshotMode()) {
-         dialog = std::make_unique<ImportProgressDialog>(total);
+         dialog = std::make_unique<ImportProgressDialog>(ImportProgressDialog::Mode::Startup, total, splashScreen());
       }
 
       int imported = 0;
@@ -213,8 +120,7 @@ namespace {
 
          if (matches.size() == 1) {
             auto const result = ImportExport::importFromFile(importFolderPath, dir.absoluteFilePath(name));
-            QString const heading = result.succeeded ? name : QObject::tr("Failed to import %1").arg(name);
-            reports << heading + "\n" + result.report;
+            reports << result.formattedReport();
             if (result.succeeded) {
                ++imported;
             }

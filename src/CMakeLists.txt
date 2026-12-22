@@ -8,6 +8,7 @@
 #   • Maxime Lavigne <duguigne@gmail.com>
 #   • Mik Firestone <mikfire@gmail.com>
 #   • Philip Greggory Lee <rocketman768@gmail.com>
+#   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
 #   • Ryan Hoobler <rhoob@yahoo.com>
 #   • Théophane Martin <theophane.m@gmail.com>
 #
@@ -291,6 +292,7 @@ set(filesToCompile_cpp
     ${repoDir}/src/widgets/SmartLabel.cpp
     ${repoDir}/src/widgets/SmartLineEdit.cpp
     ${repoDir}/src/widgets/SmartValueDisplay.cpp
+    ${repoDir}/src/widgets/ImportProgressDialog.cpp
     ${repoDir}/src/widgets/StockManager.cpp
     ${repoDir}/src/widgets/StockManagerIngredient.cpp
     ${repoDir}/src/widgets/TableViewKeys.cpp
@@ -303,6 +305,7 @@ set(filesToCompile_cpp
 set(unitTestFiles_cpp
     ${repoDir}/src/unitTests/CoreTests.cpp
     ${repoDir}/src/unitTests/DatabaseTests.cpp
+    ${repoDir}/src/unitTests/ManualImportTests.cpp
     ${repoDir}/src/unitTests/MashAutoAdjusterTests.cpp
     ${repoDir}/src/unitTests/MashFermentabilityTests.cpp
     ${repoDir}/src/unitTests/MeasurementTests.cpp

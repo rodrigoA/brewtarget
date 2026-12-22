@@ -95,6 +95,9 @@ namespace ImportExport {
       QString fileName;
       bool succeeded;
       QString report;
+
+      /** \brief Label this report with its filename for a multi-file summary. */
+      QString formattedReport() const;
    };
 
    /** \brief Import one file and return the importer's counts or diagnostics for the caller to present. */

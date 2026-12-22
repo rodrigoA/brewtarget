@@ -50,6 +50,7 @@
 #include "database/DefaultContentLoader.h"
 #include "database/ObjectStoreWrapper.h"
 #include "model/BrewLog.h"
+#include "model/Folder.h"
 #include "model/Hop.h"
 #include "model/Mash.h"
 #include "model/MashStep.h"
@@ -744,6 +745,98 @@ void DatabaseTests::testDefaultContentRetry() {
    QCOMPARE(script.prompts, 0);
    QCOMPARE(script.progressDialogs, 0);
    return;
+}
+
+void DatabaseTests::testDefaultContentFolderCleanupRetry() {
+   DefaultContentSandbox sandbox;
+   int const latest = DefaultContentLoader::availableContentVersion;
+   QVERIFY(DatabaseSchemaHelper::setDefaultContentVersionFromDb(sandbox.db, latest - 1));
+   Application::setInteractive(true);
+   Application::setScreenshotDir({});
+   Folder<Recipe>::ensure("New ⭐/default");
+   int const parentId = Folder<Recipe>::get("New ⭐")->key();
+   auto parentRows = [&]() {
+      BtSqlQuery query{sandbox.db};
+      query.prepare("SELECT COUNT(*) FROM folder_for_recipe WHERE id = ?");
+      query.addBindValue(parentId);
+      return query.exec() && query.next() ? query.value(0).toInt() : -1;
+   };
+   BtSqlQuery trigger{sandbox.db};
+   trigger.prepare(QString{"CREATE TEMP TRIGGER refuse_parent_cleanup BEFORE DELETE ON folder_for_recipe "
+                           "WHEN OLD.id = %1 BEGIN SELECT RAISE(IGNORE); END"}.arg(parentId));
+   QVERIFY(trigger.exec());
+   auto cleanup = qScopeGuard([&]() { QSqlQuery{sandbox.db}.exec("DROP TRIGGER IF EXISTS refuse_parent_cleanup"); });
+
+   StartupDialogScript script;
+   script.answers = {QMessageBox::Yes};
+   QTimer timer;
+   respondToStartupDialogs(timer, script);
+   using enum DefaultContentLoader::UpdateResult;
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), Failed);
+   QVERIFY(script.detailsVisible && script.details.contains("Could not organize the example recipes"));
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest - 1);
+   QCOMPARE(parentRows(), 1);
+   QVERIFY(ObjectStoreWrapper::contains<Folder<Recipe>>(parentId));
+
+   QVERIFY(QSqlQuery{sandbox.db}.exec("DROP TRIGGER refuse_parent_cleanup"));
+   script.reset();
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), Succeeded);
+   QCOMPARE(parentRows(), 0);
+   QVERIFY(!ObjectStoreWrapper::contains<Folder<Recipe>>(parentId));
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest);
+}
+
+void DatabaseTests::testDefaultContentRecipeMoveRetry() {
+   DefaultContentSandbox sandbox;
+   int const latest = DefaultContentLoader::availableContentVersion;
+   QVERIFY(DatabaseSchemaHelper::setDefaultContentVersionFromDb(sandbox.db, latest - 1));
+   Application::setInteractive(true);
+   Application::setScreenshotDir({});
+
+   RecipeUtils::SuspendRecipeVersioning suspendRecipeVersioning;
+   Folder<Recipe>::ensure("New ⭐/default");
+   auto * source = Folder<Recipe>::get("New ⭐/default");
+   QVERIFY(source);
+   int const sourceId = source->key();
+   auto recipe = std::make_shared<Recipe>("Default content folder move");
+   ObjectStoreWrapper::insert(recipe);
+   recipe->setContainedInFolderId(sourceId);
+   QCOMPARE(recipe->containedInFolderId(), sourceId);
+
+   auto storedFolderId = [&]() {
+      BtSqlQuery query{sandbox.db};
+      query.prepare("SELECT contained_in_folder_id FROM recipe WHERE id = ?");
+      query.addBindValue(recipe->key());
+      return query.exec() && query.next() ? query.value(0).toInt() : -1;
+   };
+   QCOMPARE(storedFolderId(), sourceId);
+
+   BtSqlQuery trigger{sandbox.db};
+   QVERIFY(trigger.exec("CREATE TEMP TRIGGER refuse_recipe_folder BEFORE UPDATE OF contained_in_folder_id ON recipe "
+                        "BEGIN SELECT RAISE(IGNORE); END"));
+   auto cleanup = qScopeGuard([&]() { QSqlQuery{sandbox.db}.exec("DROP TRIGGER IF EXISTS refuse_recipe_folder"); });
+
+   StartupDialogScript script;
+   script.answers = {QMessageBox::Yes};
+   QTimer timer;
+   respondToStartupDialogs(timer, script);
+   auto stop = qScopeGuard([&timer]() { timer.stop(); });
+   using enum DefaultContentLoader::UpdateResult;
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), Failed);
+   QVERIFY(script.detailsVisible && script.details.contains("Could not organize the example recipes"));
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest - 1);
+   QCOMPARE(storedFolderId(), sourceId);
+   QCOMPARE(recipe->containedInFolderId(), sourceId);
+   QVERIFY(Folder<Recipe>::get("New ⭐/default"));
+
+   QVERIFY(QSqlQuery{sandbox.db}.exec("DROP TRIGGER refuse_recipe_folder"));
+   script.reset();
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), Succeeded);
+   Folder<Recipe> const * destination = Folder<Recipe>::get(CONFIG_APPLICATION_NAME_LC);
+   QVERIFY(destination);
+   QCOMPARE(recipe->containedInFolderId(), destination->key());
+   QCOMPARE(storedFolderId(), destination->key());
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest);
 }
 
 void DatabaseTests::testLockingAndSharing() {
