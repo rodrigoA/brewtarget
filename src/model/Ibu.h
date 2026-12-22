@@ -1,7 +1,7 @@
 /*======================================================================================================================
  * model/Ibu.h is part of Brewtarget, and is copyright the following authors 2026:
  *   • Matt Young <mfsy@yahoo.com>
- *   • Rodrigo F A <rodrigoandriollo@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -68,21 +68,18 @@ namespace Ibu {
     *          - \c postBoil_ibus: IAA from isomerization after flameout (eg during a whirlpool or hop stand, or simply
     *            while the wort is cooling).  Formulae that do not model post-boil isomerization always give 0 for this.
     *          - \c nonIaa_ibus: "auxiliary bittering compounds" (oxidized alpha and beta acids, and polyphenols), which
-    *            dissolve quickly rather than needing isomerization.  Only SMPH models these separately -- other
-    *            formulae fold them into their utilization curves, and give 0 for this.
-    *          - \c dryHop_ibus: bitterness from dry hopping during fermentation or packaging.  Only Burch models this.
+    *            dissolve quickly rather than needing isomerization.  SMPH models these separately; other formulae
+    *            fold them into their utilization curves.  Burch also puts its estimate for dry hops here.
     */
    struct Breakdown {
       double boil_ibus     = 0.0;
       double postBoil_ibus = 0.0;
       double nonIaa_ibus   = 0.0;
-      double dryHop_ibus   = 0.0;
-      double total() const { return this->boil_ibus + this->postBoil_ibus + this->nonIaa_ibus + this->dryHop_ibus; }
+      double total() const { return this->boil_ibus + this->postBoil_ibus + this->nonIaa_ibus; }
       Breakdown & operator*=(double const factor) {
          this->boil_ibus     *= factor;
          this->postBoil_ibus *= factor;
          this->nonIaa_ibus   *= factor;
-         this->dryHop_ibus   *= factor;
          return *this;
       }
    };

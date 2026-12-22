@@ -178,11 +178,12 @@ bitterness lost during fermentation, which depends on the yeast's flocculation, 
 happens to the krausen.
 
 |Mosher
-|Separate utilisation tables for whole hops and pellets, based on boil time and wort gravity.  Plugs use the
+|Separate utilisation tables for whole hops and pellets (including powder), based on boil time and wort gravity.  Plugs use the
 whole-hop table without an extra adjustment.
 
 |Burch
-|Utilisation bands based on boil time, with no gravity correction.  Dry hops use 5% utilisation before hop form and
+|Utilisation bands based on boil time: below 15 minutes 5%, from 15 to below 45 minutes 10%, and from 45 minutes 29%.
+There is a jump at 45 minutes and no gravity correction.  Dry hops use 5% utilisation before hop form and
 equipment adjustments.
 |===
 

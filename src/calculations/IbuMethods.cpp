@@ -4,7 +4,7 @@
  *   • Mattias Måhl <mattias@kejsarsten.com>
  *   • Matt Young <mfsy@yahoo.com>
  *   • Philip Greggory Lee <rocketman768@gmail.com>
- *   • Rodrigo F A <rodrigoandriollo@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -998,15 +998,15 @@ namespace {
     *
     *        IBU = (Utilization × AA × hop grams × 1000) / Volume (l)
     *
-    *        Pellets use a separate grid.  Whole hops, plugs, powder and extract use the whole-hop grid.  There is no
+    *        Pellets and powder use a separate grid.  Whole hops, plugs and extract use the whole-hop grid.  There is no
     *        extra pellet factor on top of that grid.  Mosher does not model post-boil isomerization.
     */
    Ibu::Breakdown mosher(IbuMethods::IbuCalculationParms const & parms) {
       if (parms.postBoilAddition || parms.postBoilVolume_liters <= 0.0) {
          return {};
       }
-      // The published grids distinguish pellets from whole hops.  Plugs, powder and extract use the whole-hop grid.
-      bool const pellets = parms.hopForm && *parms.hopForm == IbuMethods::HopForm::Pellet;
+      // Powder follows the pellet grid, as in the other table-based formulae.
+      bool const pellets = isPelletOrPowder(parms);
       double const utilization_pct = mosherUtilization_pct(pellets,
                                                            parms.timeInBoil_minutes,
                                                            parms.wortGravity_sg);
@@ -1030,13 +1030,17 @@ namespace {
       if (parms.postBoilVolume_liters <= 0.0 || (parms.postBoilAddition && !parms.dryHop)) {
          return {};
       }
-      double const utilization_pct = parms.dryHop                    ? 5.0 :
-                                     parms.timeInBoil_minutes < 15.0 ? 5.0 :
-                                     parms.timeInBoil_minutes < 45.0 ? 10.0 : 29.0;
+      // As in Daniels, each entry covers [lower bound, next lower bound).  The book gives 8–12% and 28–30%
+      // ranges; use their midpoints, 10% and 29%.  The unlisted 40–45 minutes remain in the 10% band.
+      static double constexpr justUnder = 1.0e-9;
+      double const utilization_pct = parms.dryHop ? 5.0 :
+         lookUpUtilization_pct({{15.0 - justUnder, 5.0},
+                                {45.0 - justUnder, 10.0},
+                                {std::numeric_limits<double>::max(), 29.0}}, parms.timeInBoil_minutes);
       double const result =
          (utilization_pct / 100.0) * parms.AArating * parms.hops_grams * 1000.0 / parms.postBoilVolume_liters;
       qDebug() << Q_FUNC_INFO << "utilization_pct:" << utilization_pct << " = " << result;
-      return parms.dryHop ? Ibu::Breakdown{.dryHop_ibus = result} : Ibu::Breakdown{.boil_ibus = result};
+      return parms.dryHop ? Ibu::Breakdown{.nonIaa_ibus = result} : Ibu::Breakdown{.boil_ibus = result};
    }
 
    /**
@@ -1163,6 +1167,10 @@ bool IbuMethods::modelsPostBoilIsomerization(Ibu::Formula const ibuFormula) {
       case Ibu::Formula::Burch  : return false;
    }
    Q_UNREACHABLE();
+}
+
+bool IbuMethods::modelsDryHopBitterness(Ibu::Formula const ibuFormula) {
+   return ibuFormula == Ibu::Formula::Burch;
 }
 
 bool IbuMethods::usesHoppingRateFactor(Ibu::Formula const ibuFormula) {

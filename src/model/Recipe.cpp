@@ -1944,7 +1944,7 @@ public:
          }
       } else if ((hopAddition.stage() == RecipeAddition::Stage::Fermentation ||
                   hopAddition.stage() == RecipeAddition::Stage::Packaging) &&
-                 IbuMethods::formula == Ibu::Formula::Burch) {
+                 IbuMethods::modelsDryHopBitterness(IbuMethods::formula)) {
          // Burch gives dry hops 5% utilization.  Both fermentation and packaging additions are dry hops
          // (RecipeAdditionHop::use()).  Other formulae do not count them.  A whirlpool or hop stand is a post-boil
          // addition, handled above, and stays at 0 for Burch.
@@ -1962,7 +1962,7 @@ public:
 
       qDebug() <<
          Q_FUNC_INFO << "IBUs:" << ibus.boil_ibus << "(boil) +" << ibus.postBoil_ibus << "(post-boil) +" <<
-         ibus.nonIaa_ibus << "(non-IAA) +" << ibus.dryHop_ibus << "(dry hop)";
+         ibus.nonIaa_ibus << "(non-IAA, including dry hop)";
       return ibus;
    }
 

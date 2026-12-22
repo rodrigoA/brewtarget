@@ -3,7 +3,7 @@
  *   • Daniel Pettersson <pettson81@gmail.com>
  *   • Matt Young <mfsy@yahoo.com>
  *   • Philip Greggory Lee <rocketman768@gmail.com>
- *   • Rodrigo F A <rodrigoandriollo@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -243,6 +243,9 @@ namespace IbuMethods {
     *         stand etc additions), \c false otherwise.
     */
    bool modelsPostBoilIsomerization(Ibu::Formula const ibuFormula);
+
+   /** \return Whether the formula estimates bitterness from fermentation and packaging hops. */
+   bool modelsDryHopBitterness(Ibu::Formula const ibuFormula);
 
    /**
     * \return \c true if \c ibuFormula uses the Garetz hopping rate factor, in which case the caller needs to supply
