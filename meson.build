@@ -1093,6 +1093,7 @@ commonSourceFiles = files([
    'src/widgets/SmartLabel.cpp',
    'src/widgets/SmartLineEdit.cpp',
    'src/widgets/SmartValueDisplay.cpp',
+   'src/widgets/ImportProgressDialog.cpp',
    'src/widgets/StockManager.cpp',
    'src/widgets/StockManagerIngredient.cpp',
    'src/widgets/TableViewKeys.cpp',
@@ -1110,6 +1111,7 @@ applicationMainSourceFile = files([
 unitTestExtraSourceFiles = files([
    'src/unitTests/CoreTests.cpp',
    'src/unitTests/DatabaseTests.cpp',
+   'src/unitTests/ManualImportTests.cpp',
    'src/unitTests/MashAutoAdjusterTests.cpp',
    'src/unitTests/MashFermentabilityTests.cpp',
    'src/unitTests/MeasurementTests.cpp',
@@ -1320,6 +1322,7 @@ mocHeaders = files([
 unitTestMocHeaders = files([
    'src/unitTests/CoreTests.h',
    'src/unitTests/DatabaseTests.h',
+   'src/unitTests/ManualImportTests.h',
    'src/unitTests/MashAutoAdjusterTests.h',
    'src/unitTests/MashFermentabilityTests.h',
    'src/unitTests/MeasurementTests.h',
@@ -2082,6 +2085,18 @@ test('Test MultiVector'                      , testRunner, args : ['CoreTests', 
 # Need a bit longer than the default 30 second timeout for the log rotation test on some platforms
 test('Test log rotation'                     , testRunner, args : ['CoreTests', 'testLogRotation'                            ], suite : 'core', timeout : 60)
 test('Test DB upgrade from Brewtarget 2.3.1' , testRunner, args : ['DatabaseTests', 'testUpgradeBrewtarget231Database'       ], suite : 'database')
+test('testManualSingleFileImport', testRunner, args : ['ManualImportTests', 'testManualSingleFileImport'], suite : 'serialization')
+test('testManualMultiFileImport', testRunner, args : ['ManualImportTests', 'testManualMultiFileImport'], suite : 'serialization')
+test('testManualMultiFilePartialFailure', testRunner, args : ['ManualImportTests', 'testManualMultiFilePartialFailure'], suite : 'serialization')
+test('testManualMultiFileAllFailed', testRunner, args : ['ManualImportTests', 'testManualMultiFileAllFailed'], suite : 'serialization')
+test('testManualImportTargetFolder', testRunner, args : ['ManualImportTests', 'testManualImportTargetFolder'], suite : 'serialization')
+test('testManualImportProgressLifecycle', testRunner, args : ['ManualImportTests', 'testManualImportProgressLifecycle'], suite : 'serialization')
+test('testManualImportNonInteractive', testRunner, args : ['ManualImportTests', 'testManualImportNonInteractive'], suite : 'serialization')
+test('Test default content folder cleanup retry', testRunner, args : ['DatabaseTests', 'testDefaultContentFolderCleanupRetry'], suite : 'database')
+test('Test default content recipe move retry', testRunner, args : ['DatabaseTests', 'testDefaultContentRecipeMoveRetry'], suite : 'database', timeout : 90)
+test('Test default content prompts'          , testRunner, args : ['DatabaseTests', 'testDefaultContentPrompts'              ], suite : 'database')
+test('Test default content bad file'         , testRunner, args : ['DatabaseTests', 'testDefaultContentBadFile'              ], suite : 'database')
+test('Test default content retry'            , testRunner, args : ['DatabaseTests', 'testDefaultContentRetry'                ], suite : 'database', timeout : 90)
 test('Test locking and sharing'              , testRunner, args : ['DatabaseTests', 'testLockingAndSharing'                  ], suite : 'database')
 test('Test automatic recipe versioning'      , testRunner, args : ['DatabaseTests', 'testAutomaticVersioning'                ], suite : 'database')
 test('Test hard delete cache consistency'    , testRunner, args : ['DatabaseTests', 'testHardDeleteKeepsCacheWhenRowRemains' ], suite : 'database')

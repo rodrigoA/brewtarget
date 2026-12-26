@@ -2,6 +2,7 @@
  * serialization/ImportExport.h is part of Brewtarget, and is copyright the following authors 2013-2026:
  *   • Matt Young <mfsy@yahoo.com>
  *   • Mik Firestone <mikfire@gmail.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -22,6 +23,7 @@
 #include <optional>
 
 #include <QList>
+#include <QStringList>
 
 class Equipment;
 class Fermentable;
@@ -88,6 +90,18 @@ namespace ImportExport {
                 (this->stockPurchaseYeasts       && !this->stockPurchaseYeasts      ->isEmpty());
       }
    };
+
+   struct ImportResult {
+      QString fileName;
+      bool succeeded;
+      QString report;
+
+      /** \brief Label this report with its filename for a multi-file summary. */
+      QString formattedReport() const;
+   };
+
+   /** \brief Import one file and return the importer's counts or diagnostics for the caller to present. */
+   ImportResult importFromFile(QString const & targetFolderPath, QString const & fileName);
 
    /**
     * \brief Import recipes, hops, equipment, etc from BeerXML or BeerJSON files either specified by the user or in the

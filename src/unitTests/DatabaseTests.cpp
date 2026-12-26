@@ -18,10 +18,18 @@
 
 #include <cmath>
 
+#include <QAbstractButton>
+#include <QApplication>
 #include <QDebug>
+#include <QDialogButtonBox>
+#include <QLabel>
 #include <QDir>
 #include <QFile>
 #include <QMap>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QProgressBar>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QSet>
 #include <QSqlDatabase>
@@ -30,15 +38,19 @@
 #include <QSqlRecord>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 
 #include <QtTest/QtTest>
 
+#include "Application.h"
 #include "config.h"
 #include "database/BtSqlQuery.h"
 #include "database/Database.h"
 #include "database/DatabaseSchemaHelper.h"
+#include "database/DefaultContentLoader.h"
 #include "database/ObjectStoreWrapper.h"
 #include "model/BrewLog.h"
+#include "model/Folder.h"
 #include "model/Hop.h"
 #include "model/Mash.h"
 #include "model/MashStep.h"
@@ -196,6 +208,102 @@ namespace {
          return -1;
       }
       return query.value(0).toInt();
+   }
+
+   /**
+    * \brief Put the settings row and the interactive/screenshot flags back, including after a failed assertion
+    */
+   struct DefaultContentSandbox {
+      QSqlDatabase db;
+      int const originalVersion;
+      bool const originalInteractive;
+      QString const originalScreenshotDir;
+
+      DefaultContentSandbox() :
+         db{Database::instance().sqlDatabase()},
+         originalVersion{DatabaseSchemaHelper::getDefaultContentVersionFromDb(this->db)},
+         originalInteractive{Application::isInteractive()},
+         originalScreenshotDir{Application::screenshotDir()} {
+         return;
+      }
+
+      ~DefaultContentSandbox() {
+         QSqlQuery{this->db}.exec("DROP TRIGGER IF EXISTS refuse_content_version");
+         DatabaseSchemaHelper::setDefaultContentVersionFromDb(this->db, this->originalVersion);
+         Application::setInteractive(this->originalInteractive);
+         Application::setScreenshotDir(this->originalScreenshotDir);
+         return;
+      }
+   };
+
+   /**
+    * \brief Answers the startup question boxes and records the progress window once Close is enabled
+    */
+   struct StartupDialogScript {
+      QList<QMessageBox::StandardButton> answers;
+      int prompts = 0;
+      int progressDialogs = 0;
+      int totalFiles = -1;
+      int progressValue = -1;
+      QString title;
+      QString status;
+      QString details;
+      bool detailsVisible = false;
+
+      void reset() {
+         this->prompts = 0;
+         this->progressDialogs = 0;
+         this->totalFiles = -1;
+         this->progressValue = -1;
+         this->title.clear();
+         this->status.clear();
+         this->details.clear();
+         this->detailsVisible = false;
+         return;
+      }
+   };
+
+   void respondToStartupDialogs(QTimer & timer, StartupDialogScript & script) {
+      QObject::connect(&timer, &QTimer::timeout, &timer, [&script]() {
+         auto * dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+         if (!dialog) {
+            return;
+         }
+         if (auto * prompt = qobject_cast<QMessageBox *>(dialog)) {
+            QMessageBox::StandardButton const answer = script.prompts < script.answers.size() ? script.answers.at(script.prompts) :
+                                                                                                QMessageBox::No;
+            ++script.prompts;
+            if (QAbstractButton * button = prompt->button(answer)) {
+               button->click();
+            } else {
+               prompt->reject();
+            }
+            return;
+         }
+
+         auto * bar = dialog->findChild<QProgressBar *>();
+         auto * details = dialog->findChild<QPlainTextEdit *>();
+         auto * buttons = dialog->findChild<QDialogButtonBox *>();
+         QAbstractButton * close = buttons ? buttons->button(QDialogButtonBox::Close) : nullptr;
+         if (!bar || !details || !close || !close->isEnabled()) {
+            return;
+         }
+         ++script.progressDialogs;
+         script.totalFiles = bar->maximum();
+         script.progressValue = bar->value();
+         script.title = dialog->windowTitle();
+         script.details = details->toPlainText();
+         script.detailsVisible = details->isVisible();
+         for (QLabel const * label : dialog->findChildren<QLabel *>(QString{}, Qt::FindDirectChildrenOnly)) {
+            if (label->isVisible() && !label->text().isEmpty()) {
+               script.status = label->text();
+            }
+         }
+         close->click();
+         return;
+      });
+      timer.start(0);
+      return;
    }
 }
 
@@ -492,6 +600,243 @@ void DatabaseTests::testUpgradeBrewtarget231Database() {
    }
 
    return;
+}
+
+void DatabaseTests::testDefaultContentPrompts() {
+   DefaultContentSandbox sandbox;
+   QVERIFY(sandbox.originalVersion >= 0);
+   Application::setInteractive(true);
+   Application::setScreenshotDir({});
+
+   StartupDialogScript script;
+   QTimer timer;
+   respondToStartupDialogs(timer, script);
+   auto stop = qScopeGuard([&timer]() { timer.stop(); });
+
+   int const latest = DefaultContentLoader::availableContentVersion;
+   using enum DefaultContentLoader::UpdateResult;
+   QVERIFY(DatabaseSchemaHelper::setDefaultContentVersionFromDb(sandbox.db, latest));
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), NothingToDo);
+   QCOMPARE(script.prompts, 0);
+   QCOMPARE(script.progressDialogs, 0);
+
+   // Declining, and declining again when asked to stop the reminders, leaves the stored version alone.
+   QVERIFY(DatabaseSchemaHelper::setDefaultContentVersionFromDb(sandbox.db, latest - 1));
+   script.answers = {QMessageBox::No, QMessageBox::No};
+   script.reset();
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), NothingToDo);
+   QCOMPARE(script.prompts, 2);
+   QCOMPARE(script.progressDialogs, 0);
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest - 1);
+
+   // Accepting the reminder prompt records the new version without importing.
+   script.answers = {QMessageBox::No, QMessageBox::Yes};
+   script.reset();
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), NothingToDo);
+   QCOMPARE(script.prompts, 2);
+   QCOMPARE(script.progressDialogs, 0);
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest);
+   return;
+}
+
+void DatabaseTests::testDefaultContentBadFile() {
+   DefaultContentSandbox sandbox;
+   QVERIFY(sandbox.originalVersion >= 0);
+   Application::setInteractive(true);
+   Application::setScreenshotDir({});
+
+   QDir const contentDir{UnitTests::TestEnvironment::tempDir().filePath("default-content")};
+   QVERIFY(contentDir.mkpath("."));
+   int const latest = DefaultContentLoader::availableContentVersion;
+   auto fileName = [](int version, QString const & suffix) {
+      return QString{"DefaultContent%1-%2"}.arg(version, 3, 10, QChar{'0'}).arg(suffix);
+   };
+   QString const invalidFile = fileName(latest - 1, "empty.json");
+   QString const validFile = fileName(latest, "waters.beer");
+   {
+      QFile empty{contentDir.filePath(invalidFile)};
+      QVERIFY(empty.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      QVERIFY(empty.flush());
+   }
+   QString const waters = QDir{CONFIG_TEST_DATA_DIR}.filePath("dotBeer/examples/library/WaterAgentsAndProfiles.beer");
+   QVERIFY2(QFile::exists(waters), qPrintable(waters));
+   QVERIFY(QFile::copy(waters, contentDir.filePath(validFile)));
+
+   QVERIFY(latest >= 2);
+   QVERIFY(DatabaseSchemaHelper::setDefaultContentVersionFromDb(sandbox.db, latest - 2));
+
+   StartupDialogScript script;
+   script.answers = {QMessageBox::Yes};
+   QTimer timer;
+   respondToStartupDialogs(timer, script);
+   auto stop = qScopeGuard([&timer]() { timer.stop(); });
+
+   using enum DefaultContentLoader::UpdateResult;
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, contentDir), Failed);
+   QCOMPARE(script.prompts, 1);
+   QCOMPARE(script.progressDialogs, 1);
+   QCOMPARE(script.totalFiles, 2);
+   QCOMPARE(script.progressValue, 2);
+   QCOMPARE(script.title, "Default content update incomplete");
+   QVERIFY(script.detailsVisible);
+   QCOMPARE(script.status, "Default content update incomplete — 1 of 2 files imported");
+   QVERIFY2(script.details.contains("Failed to import " + invalidFile), qPrintable(script.details));
+   QVERIFY2(script.details.contains(validFile) && script.details.contains("Read"),
+            qPrintable(script.details));
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest - 2);
+
+   // Repair the bundled file, then retry the complete batch. Previously imported records count as duplicates.
+   QVERIFY(QFile::remove(contentDir.filePath(invalidFile)));
+   QVERIFY(QFile::copy(waters, contentDir.filePath(fileName(latest - 1, "repaired.beer"))));
+   script.reset();
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, contentDir), Succeeded);
+   QCOMPARE(script.prompts, 1);
+   QCOMPARE(script.progressDialogs, 1);
+   QCOMPARE(script.status, "Default content updated — 2 of 2 files imported");
+   QVERIFY(!script.detailsVisible);
+   QVERIFY2(script.details.contains("Skipped"), qPrintable(script.details));
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest);
+   return;
+}
+
+void DatabaseTests::testDefaultContentRetry() {
+   DefaultContentSandbox sandbox;
+   QVERIFY(sandbox.originalVersion >= 0);
+   Application::setInteractive(true);
+   Application::setScreenshotDir({});
+
+   int const latest = DefaultContentLoader::availableContentVersion;
+   QVERIFY(DatabaseSchemaHelper::setDefaultContentVersionFromDb(sandbox.db, latest - 1));
+   // SQLite can report a successful statement while a trigger prevents the row from being updated.
+   QVERIFY(QSqlQuery{sandbox.db}.exec("CREATE TEMP TRIGGER refuse_content_version BEFORE UPDATE OF default_content_version "
+                                     "ON settings BEGIN SELECT RAISE(IGNORE); END"));
+
+   StartupDialogScript script;
+   script.answers = {QMessageBox::Yes};
+   QTimer timer;
+   respondToStartupDialogs(timer, script);
+   auto stop = qScopeGuard([&timer]() { timer.stop(); });
+
+   using enum DefaultContentLoader::UpdateResult;
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), Failed);
+   QCOMPARE(script.prompts, 1);
+   QCOMPARE(script.progressDialogs, 1);
+   QCOMPARE(script.totalFiles, 1);
+   QCOMPARE(script.progressValue, 1);
+   QCOMPARE(script.title, "Default content update incomplete");
+   QVERIFY(script.detailsVisible);
+   QCOMPARE(script.status, "Default content update incomplete — 1 of 1 file imported");
+   QVERIFY2(script.details.contains(QString{"DefaultContent%1-"}.arg(latest, 3, 10, QChar{'0'})) &&
+            script.details.contains("Could not save"),
+            qPrintable(script.details));
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest - 1);
+
+   // Screenshot generation retries the same import, without a dialog, and a later startup does not repeat it.
+   script.answers = {QMessageBox::No};
+   script.reset();
+   Application::setInteractive(false);
+   Application::setScreenshotDir(UnitTests::TestEnvironment::tempDir().absolutePath());
+   QVERIFY(QSqlQuery{sandbox.db}.exec("DROP TRIGGER IF EXISTS refuse_content_version"));
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), Succeeded);
+   QCOMPARE(script.prompts, 0);
+   QCOMPARE(script.progressDialogs, 0);
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest);
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), NothingToDo);
+   QCOMPARE(script.prompts, 0);
+   QCOMPARE(script.progressDialogs, 0);
+   return;
+}
+
+void DatabaseTests::testDefaultContentFolderCleanupRetry() {
+   DefaultContentSandbox sandbox;
+   int const latest = DefaultContentLoader::availableContentVersion;
+   QVERIFY(DatabaseSchemaHelper::setDefaultContentVersionFromDb(sandbox.db, latest - 1));
+   Application::setInteractive(true);
+   Application::setScreenshotDir({});
+   Folder<Recipe>::ensure("New ⭐/default");
+   int const parentId = Folder<Recipe>::get("New ⭐")->key();
+   auto parentRows = [&]() {
+      BtSqlQuery query{sandbox.db};
+      query.prepare("SELECT COUNT(*) FROM folder_for_recipe WHERE id = ?");
+      query.addBindValue(parentId);
+      return query.exec() && query.next() ? query.value(0).toInt() : -1;
+   };
+   BtSqlQuery trigger{sandbox.db};
+   trigger.prepare(QString{"CREATE TEMP TRIGGER refuse_parent_cleanup BEFORE DELETE ON folder_for_recipe "
+                           "WHEN OLD.id = %1 BEGIN SELECT RAISE(IGNORE); END"}.arg(parentId));
+   QVERIFY(trigger.exec());
+   auto cleanup = qScopeGuard([&]() { QSqlQuery{sandbox.db}.exec("DROP TRIGGER IF EXISTS refuse_parent_cleanup"); });
+
+   StartupDialogScript script;
+   script.answers = {QMessageBox::Yes};
+   QTimer timer;
+   respondToStartupDialogs(timer, script);
+   using enum DefaultContentLoader::UpdateResult;
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), Failed);
+   QVERIFY(script.detailsVisible && script.details.contains("Could not organize the example recipes"));
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest - 1);
+   QCOMPARE(parentRows(), 1);
+   QVERIFY(ObjectStoreWrapper::contains<Folder<Recipe>>(parentId));
+
+   QVERIFY(QSqlQuery{sandbox.db}.exec("DROP TRIGGER refuse_parent_cleanup"));
+   script.reset();
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), Succeeded);
+   QCOMPARE(parentRows(), 0);
+   QVERIFY(!ObjectStoreWrapper::contains<Folder<Recipe>>(parentId));
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest);
+}
+
+void DatabaseTests::testDefaultContentRecipeMoveRetry() {
+   DefaultContentSandbox sandbox;
+   int const latest = DefaultContentLoader::availableContentVersion;
+   QVERIFY(DatabaseSchemaHelper::setDefaultContentVersionFromDb(sandbox.db, latest - 1));
+   Application::setInteractive(true);
+   Application::setScreenshotDir({});
+
+   RecipeUtils::SuspendRecipeVersioning suspendRecipeVersioning;
+   Folder<Recipe>::ensure("New ⭐/default");
+   auto * source = Folder<Recipe>::get("New ⭐/default");
+   QVERIFY(source);
+   int const sourceId = source->key();
+   auto recipe = std::make_shared<Recipe>("Default content folder move");
+   ObjectStoreWrapper::insert(recipe);
+   recipe->setContainedInFolderId(sourceId);
+   QCOMPARE(recipe->containedInFolderId(), sourceId);
+
+   auto storedFolderId = [&]() {
+      BtSqlQuery query{sandbox.db};
+      query.prepare("SELECT contained_in_folder_id FROM recipe WHERE id = ?");
+      query.addBindValue(recipe->key());
+      return query.exec() && query.next() ? query.value(0).toInt() : -1;
+   };
+   QCOMPARE(storedFolderId(), sourceId);
+
+   BtSqlQuery trigger{sandbox.db};
+   QVERIFY(trigger.exec("CREATE TEMP TRIGGER refuse_recipe_folder BEFORE UPDATE OF contained_in_folder_id ON recipe "
+                        "BEGIN SELECT RAISE(IGNORE); END"));
+   auto cleanup = qScopeGuard([&]() { QSqlQuery{sandbox.db}.exec("DROP TRIGGER IF EXISTS refuse_recipe_folder"); });
+
+   StartupDialogScript script;
+   script.answers = {QMessageBox::Yes};
+   QTimer timer;
+   respondToStartupDialogs(timer, script);
+   auto stop = qScopeGuard([&timer]() { timer.stop(); });
+   using enum DefaultContentLoader::UpdateResult;
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), Failed);
+   QVERIFY(script.detailsVisible && script.details.contains("Could not organize the example recipes"));
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest - 1);
+   QCOMPARE(storedFolderId(), sourceId);
+   QCOMPARE(recipe->containedInFolderId(), sourceId);
+   QVERIFY(Folder<Recipe>::get("New ⭐/default"));
+
+   QVERIFY(QSqlQuery{sandbox.db}.exec("DROP TRIGGER refuse_recipe_folder"));
+   script.reset();
+   QCOMPARE(DefaultContentLoader::updateContentIfNecessary(sandbox.db, Application::getResourceDir()), Succeeded);
+   Folder<Recipe> const * destination = Folder<Recipe>::get(CONFIG_APPLICATION_NAME_LC);
+   QVERIFY(destination);
+   QCOMPARE(recipe->containedInFolderId(), destination->key());
+   QCOMPARE(storedFolderId(), destination->key());
+   QCOMPARE(DatabaseSchemaHelper::getDefaultContentVersionFromDb(sandbox.db), latest);
 }
 
 void DatabaseTests::testLockingAndSharing() {

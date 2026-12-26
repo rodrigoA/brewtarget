@@ -41,6 +41,21 @@ private slots:
     */
    void testUpgradeBrewtarget231Database();
 
+   /** \brief No progress window when content is current, and declining keeps the existing reminder choices. */
+   void testDefaultContentPrompts();
+
+   /** \brief An unreadable file is named in the summary, and a later file is still imported. */
+   void testDefaultContentBadFile();
+
+   /** \brief Report a failed content-version write in the progress dialog and retry on unattended startup. */
+   void testDefaultContentRetry();
+
+   /** \brief Retry removal of an empty import folder after its child was already removed. */
+   void testDefaultContentFolderCleanupRetry();
+
+   /** \brief Keep a recipe in the import folder when its folder write does not reach the database. */
+   void testDefaultContentRecipeMoveRetry();
+
    /**
     * \brief Check the logic for things (eg Mash) that can be shared between Recipes and locked -- see
     *        \c model/LockablePropertyBase.h and the related functions in \c model/RecipeUtils.h.

@@ -1,6 +1,7 @@
 /*╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
- * database/DefaultContentLoader.h is part of Brewtarget, and is copyright the following authors 2021-2024:
+ * database/DefaultContentLoader.h is part of Brewtarget, and is copyright the following authors 2021-2026:
  *   • Matt Young <mfsy@yahoo.com>
+ *   • Rodrigo F Andreoli <rodrigoandriollo@gmail.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
@@ -17,8 +18,9 @@
 #define DATABASE_DEFAULTCONTENTLOADER_H
 #pragma once
 
+#include <QDir>
+
 class QSqlDatabase;
-class QTextStream;
 
 namespace DefaultContentLoader {
    /**
@@ -35,7 +37,10 @@ namespace DefaultContentLoader {
 
    /**
     * \brief Populates (or updates) default Recipes, Hops, Styles, etc in the DB
+    *
+    *        \c contentDir is the directory of \c DefaultContentNNN-* files. Startup passes the application resource
+    *        directory.
     */
-   UpdateResult updateContentIfNecessary(QSqlDatabase & db, QTextStream & userMessage);
+   UpdateResult updateContentIfNecessary(QSqlDatabase & db, QDir const & contentDir);
 }
 #endif

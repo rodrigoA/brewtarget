@@ -1245,6 +1245,7 @@ namespace {
 
       if(!inputFile.open(QIODevice::ReadOnly)) {
          qWarning() << Q_FUNC_INFO << ": Could not open " << fileName << " for reading";
+         userMessage << inputFile.errorString();
          return false;
       }
 
