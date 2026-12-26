@@ -100,8 +100,8 @@ private slots:
    void testPostBoilRampTime();
 
    /**
-    * \brief Verify the Garetz, Daniels and SMPH IBU formulae, including against John-Paul Hosom's published SMPH
-    *        worked examples.
+    * \brief Verify the Garetz, Daniels, Mosher, Burch and SMPH IBU formulae, including against John-Paul Hosom's
+    *        published SMPH worked examples.
     */
    void testIbuFormulas();
 
