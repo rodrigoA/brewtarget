@@ -914,72 +914,6 @@ namespace {
       return result;
    }
 
-   /**
-    * \brief Utilization (percent) from Mosher's whole-hop or pellet grid, as tabulated from Mosher & Finkel and
-    *        published by Thesseling et al., "A Hands-On Guide to Brewing and Analyzing Beer in the Laboratory" (2019),
-    *        Table 3.  Gravity and hop form are already in the cells.
-    *
-    *        Between listed boil times or gravities the value is linearly interpolated.  Gravity outside 1.030–1.090
-    *        uses the nearest column.  Boils longer than 90 minutes keep the 90-minute row.  From 0 to 5 minutes the
-    *        value is interpolated from 0% at 0 minutes up to the 5-minute cell.
-    */
-   double mosherUtilization_pct(bool const pellets, double const timeInBoil_minutes, double const wortGravity_sg) {
-      static constexpr double times_minutes[] = {5.0, 15.0, 30.0, 45.0, 60.0, 90.0};
-      static constexpr double gravities_sg[]  = {1.030, 1.040, 1.050, 1.060, 1.070, 1.080, 1.090};
-      static constexpr int numTimes = 6;
-      static constexpr int numGravities = 7;
-      // Rows are boil time, columns are specific gravity, values are utilization percent.
-      static constexpr double whole_pct[numTimes][numGravities] = {
-         { 5.0,  5.0,  4.0,  4.0,  3.0,  3.0,  3.0},
-         {12.0, 12.0, 11.0, 11.0, 11.0, 10.0,  9.0},
-         {17.0, 17.0, 16.0, 16.0, 15.0, 15.0, 13.0},
-         {21.0, 21.0, 20.0, 19.0, 18.0, 17.0, 16.0},
-         {24.0, 23.0, 23.0, 22.0, 21.0, 20.0, 18.0},
-         {28.0, 27.0, 26.0, 26.0, 25.0, 23.0, 21.0},
-      };
-      static constexpr double pellet_pct[numTimes][numGravities] = {
-         { 6.0,  6.0,  5.0,  5.0,  4.0,  4.0,  3.0},
-         {15.0, 15.0, 14.0, 14.0, 13.0, 13.0, 11.0},
-         {22.0, 21.0, 21.0, 20.0, 19.0, 18.0, 16.0},
-         {26.0, 26.0, 25.0, 24.0, 23.0, 22.0, 21.0},
-         {29.0, 28.0, 28.0, 27.0, 26.0, 25.0, 23.0},
-         {35.0, 34.0, 33.0, 32.0, 31.0, 29.0, 27.0},
-      };
-      auto const & table = pellets ? pellet_pct : whole_pct;
-      double const gravity_sg = std::clamp(wortGravity_sg, gravities_sg[0], gravities_sg[numGravities - 1]);
-
-      auto utilizationOnRow_pct = [&](int const timeIndex) {
-         for (int gravityIndex = 0; gravityIndex < numGravities - 1; ++gravityIndex) {
-            if (gravity_sg <= gravities_sg[gravityIndex + 1]) {
-               double const span = gravities_sg[gravityIndex + 1] - gravities_sg[gravityIndex];
-               double const fraction = (gravity_sg - gravities_sg[gravityIndex]) / span;
-               return table[timeIndex][gravityIndex] * (1.0 - fraction) +
-                      table[timeIndex][gravityIndex + 1] * fraction;
-            }
-         }
-         return table[timeIndex][numGravities - 1];
-      };
-
-      if (timeInBoil_minutes <= 0.0) {
-         return 0.0;
-      }
-      if (timeInBoil_minutes < times_minutes[0]) {
-         return utilizationOnRow_pct(0) * (timeInBoil_minutes / times_minutes[0]);
-      }
-      if (timeInBoil_minutes >= times_minutes[numTimes - 1]) {
-         return utilizationOnRow_pct(numTimes - 1);
-      }
-      for (int timeIndex = 0; timeIndex < numTimes - 1; ++timeIndex) {
-         if (timeInBoil_minutes <= times_minutes[timeIndex + 1]) {
-            double const span = times_minutes[timeIndex + 1] - times_minutes[timeIndex];
-            double const fraction = (timeInBoil_minutes - times_minutes[timeIndex]) / span;
-            return utilizationOnRow_pct(timeIndex) * (1.0 - fraction) +
-                   utilizationOnRow_pct(timeIndex + 1) * fraction;
-         }
-      }
-      return utilizationOnRow_pct(numTimes - 1);
-   }
-
    /*!
     * \brief Calculates the IBU by Randy Mosher's tables, from The Brewer's Companion (1994), pp. 160-161, as tabulated
     *        from Mosher & Finkel and published by Thesseling et al. (2019), Table 3.
@@ -988,16 +922,47 @@ namespace {
     *
     *        Pellets and powder use a separate grid.  Whole hops, plugs and extract use the whole-hop grid.  There is no
     *        extra pellet factor on top of that grid.  Mosher does not model post-boil isomerization.
+    *
+    *        Between listed boil times or gravities the value is linearly interpolated.  Gravity outside 1.030–1.090
+    *        uses the nearest column.  Boils longer than 90 minutes keep the 90-minute row.  From 0 to 5 minutes the
+    *        value is interpolated from 0% at 0 minutes up to the 5-minute cell.
     */
    Ibu::Breakdown mosher(IbuMethods::IbuCalculationParms const & parms) {
       if (parms.postBoilAddition || parms.postBoilVolume_liters <= 0.0) {
          return {};
       }
+      using UT = IbuMethods::UtilizationTable;
+      static UT::Axis const timeAxis   {UT::Lookup::Linear, {0.0, 5.0, 15.0, 30.0, 45.0, 60.0, 90.0}};
+      static UT::Axis const gravityAxis{UT::Lookup::Linear, {1.030, 1.040, 1.050, 1.060, 1.070, 1.080, 1.090}};
+      // Rows are boil time, columns are specific gravity, values are utilization percent.  Gravity and hop form are
+      // already in the cells.
+      static UT const wholeHopTable{
+         timeAxis, gravityAxis,
+         {
+            { 0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0},
+            { 5.0,  5.0,  4.0,  4.0,  3.0,  3.0,  3.0},
+            {12.0, 12.0, 11.0, 11.0, 11.0, 10.0,  9.0},
+            {17.0, 17.0, 16.0, 16.0, 15.0, 15.0, 13.0},
+            {21.0, 21.0, 20.0, 19.0, 18.0, 17.0, 16.0},
+            {24.0, 23.0, 23.0, 22.0, 21.0, 20.0, 18.0},
+            {28.0, 27.0, 26.0, 26.0, 25.0, 23.0, 21.0},
+         }
+      };
+      static UT const pelletTable{
+         timeAxis, gravityAxis,
+         {
+            { 0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0},
+            { 6.0,  6.0,  5.0,  5.0,  4.0,  4.0,  3.0},
+            {15.0, 15.0, 14.0, 14.0, 13.0, 13.0, 11.0},
+            {22.0, 21.0, 21.0, 20.0, 19.0, 18.0, 16.0},
+            {26.0, 26.0, 25.0, 24.0, 23.0, 22.0, 21.0},
+            {29.0, 28.0, 28.0, 27.0, 26.0, 25.0, 23.0},
+            {35.0, 34.0, 33.0, 32.0, 31.0, 29.0, 27.0},
+         }
+      };
       // Powder follows the pellet grid, as in the other table-based formulae.
-      bool const pellets = isPelletOrPowder(parms);
-      double const utilization_pct = mosherUtilization_pct(pellets,
-                                                           parms.timeInBoil_minutes,
-                                                           parms.wortGravity_sg);
+      double const utilization_pct = (isPelletOrPowder(parms) ? pelletTable : wholeHopTable).lookUp(
+         parms.timeInBoil_minutes, parms.wortGravity_sg);
       double const result =
          (utilization_pct / 100.0) * parms.AArating * parms.hops_grams * 1000.0 / parms.postBoilVolume_liters;
       qDebug() << Q_FUNC_INFO << "utilization_pct:" << utilization_pct << " = " << result;
@@ -1020,11 +985,11 @@ namespace {
       }
       // As in Daniels, each entry covers [lower bound, next lower bound).  The book gives 8–12% and 28–30%
       // ranges; use their midpoints, 10% and 29%.  The unlisted 40–45 minutes remain in the 10% band.
-      static double constexpr justUnder = 1.0e-9;
-      double const utilization_pct = parms.dryHop ? 5.0 :
-         lookUpUtilization_pct({{15.0 - justUnder, 5.0},
-                                {45.0 - justUnder, 10.0},
-                                {std::numeric_limits<double>::max(), 29.0}}, parms.timeInBoil_minutes);
+      static IbuMethods::UtilizationTable const utilizationTable{
+         {IbuMethods::UtilizationTable::Lookup::StepLowerBound, {0.0, 15.0, 45.0}},
+         {5.0, 10.0, 29.0}
+      };
+      double const utilization_pct = parms.dryHop ? 5.0 : utilizationTable.lookUp(parms.timeInBoil_minutes);
       double const result =
          (utilization_pct / 100.0) * parms.AArating * parms.hops_grams * 1000.0 / parms.postBoilVolume_liters;
       qDebug() << Q_FUNC_INFO << "utilization_pct:" << utilization_pct << " = " << result;
@@ -1216,6 +1181,26 @@ namespace {
          .inputRanges                 = smphInputRanges,
          .calculate                   = smph,
       },
+      FormulaInfo{
+         .formula                     = Ibu::Formula::Mosher,
+         .modelsPostBoilIsomerization = false,
+         .handlesHopForm              = true,
+         .usesHoppingRateFactor       = false,
+         .modelsDryHopBitterness      = false,
+         .modelsPh                    = false,
+         .inputRanges                 = {},
+         .calculate                   = mosher,
+      },
+      FormulaInfo{
+         .formula                     = Ibu::Formula::Burch,
+         .modelsPostBoilIsomerization = false,
+         .handlesHopForm              = false,
+         .usesHoppingRateFactor       = false,
+         .modelsDryHopBitterness      = true,
+         .modelsPh                    = false,
+         .inputRanges                 = {},
+         .calculate                   = burch,
+      },
    };
 
    constexpr bool formulaInfosAreInEnumOrder() {
@@ -1316,10 +1301,6 @@ QString IbuMethods::localisedFormulaName() {
 
 bool IbuMethods::modelsPostBoilIsomerization(Ibu::Formula const ibuFormula) {
    return formulaInfo(ibuFormula).modelsPostBoilIsomerization;
-}
-
-bool IbuMethods::modelsDryHopBitterness(Ibu::Formula const ibuFormula) {
-   return ibuFormula == Ibu::Formula::Burch;
 }
 
 bool IbuMethods::usesHoppingRateFactor(Ibu::Formula const ibuFormula) {

@@ -1851,8 +1851,6 @@ public:
 
    /**
     * \brief IBUs from one hop addition, given the recipe-level inputs in \c context.
-    */
-   /**
     * \param rangeProblems If not \c nullptr, any inputs that are outside the range the IBU formula was designed for
     *                      (see \c IbuMethods::checkInputRanges) are appended to this list.
     */
@@ -1960,6 +1958,9 @@ public:
          // addition, handled above, and stays at 0 for Burch.
          parms.dryHop = true;
          ibus = IbuMethods::getIbuBreakdown(parms);
+         if (rangeProblems) {
+            rangeProblems->append(IbuMethods::checkInputRanges(parms));
+         }
       } else if (hopAddition.stage() == RecipeAddition::Stage::Mash && context.mashHopAdjust > 0.0) {
          ibus = IbuMethods::getIbuBreakdown(parms);
          if (rangeProblems) {

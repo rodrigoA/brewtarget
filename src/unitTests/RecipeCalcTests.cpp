@@ -3836,6 +3836,10 @@ void RecipeCalcTests::testUtilizationTable() {
    QVERIFY( IbuMethods::handlesHopForm             (Ibu::Formula::Garetz ));
    QVERIFY(!IbuMethods::handlesHopForm             (Ibu::Formula::Rager  ));
    QVERIFY(!IbuMethods::modelsDryHopBitterness     (Ibu::Formula::Smph   ));
+   QVERIFY( IbuMethods::handlesHopForm             (Ibu::Formula::Mosher ));
+   QVERIFY(!IbuMethods::handlesHopForm             (Ibu::Formula::Burch  ));
+   QVERIFY(!IbuMethods::modelsDryHopBitterness     (Ibu::Formula::Mosher ));
+   QVERIFY( IbuMethods::modelsDryHopBitterness     (Ibu::Formula::Burch  ));
    return;
 }
 
@@ -3897,7 +3901,8 @@ void RecipeCalcTests::testIbuInputRanges() {
    // for OG
    //
    for (auto const formula : {Ibu::Formula::Tinseth, Ibu::Formula::Rager, Ibu::Formula::Noonan,
-                              Ibu::Formula::Garetz , Ibu::Formula::Daniels, Ibu::Formula::mIbu}) {
+                              Ibu::Formula::Garetz , Ibu::Formula::Daniels, Ibu::Formula::mIbu,
+                              Ibu::Formula::Mosher , Ibu::Formula::Burch}) {
       IbuMethods::formula = formula;
       QVERIFY(!IbuMethods::modelsPh(formula));
       parms = makeParms(60.0);
@@ -4082,6 +4087,52 @@ void RecipeCalcTests::testKettleSouring() {
    QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*hops), ibuSoured, 0.0001));
    boilSteps[1]->setEndAcidity_pH(5.75);
    QVERIFY(fuzzyComp(recipe->ibuFromHopAddition(*hops), ibuWithLacto, 0.0001));
+
+   //
+   // Mosher and Burch don't model pH either, so the recipe warns once about soured wort.  Burch also warns when the only
+   // hop addition is a dry hop, because it still estimates bitterness from that addition.
+   //
+   boilSteps[1]->setEndAcidity_pH(3.3);
+   for (auto const formula : {Ibu::Formula::Mosher, Ibu::Formula::Burch}) {
+      IbuMethods::formula = formula;
+      recipe->recalcAll();
+      rangeProblems = recipe->ibuRangeProblems();
+      QCOMPARE(rangeProblems.size(), 1);
+      QCOMPARE(rangeProblems.first().kind, IbuMethods::RangeProblem::Kind::NotModelled);
+      QCOMPARE(rangeProblems.first().formula, formula);
+      QVERIFY(!recipe->ibuRangeWarning().isEmpty());
+   }
+
+   recipe->removeAddition(hops);
+   auto dryHop = std::make_shared<RecipeAdditionHop>("Kettle Souring Test Dry Hop");
+   dryHop->setHop(this->pimpl->m_cascade_4pct.get());
+   dryHop->setStage(RecipeAddition::Stage::Fermentation);
+   dryHop->setQuantity(0.050);
+   dryHop->setMeasure(Measurement::PhysicalQuantity::Mass);
+   dryHop = recipe->addAddition(dryHop);
+
+   for (auto const stage : {RecipeAddition::Stage::Fermentation, RecipeAddition::Stage::Packaging}) {
+      dryHop->setStage(stage);
+      IbuMethods::formula = Ibu::Formula::Burch;
+      recipe->recalcAll();
+      QVERIFY(recipe->IBU() > 0.0);
+      rangeProblems = recipe->ibuRangeProblems();
+      QCOMPARE(rangeProblems.size(), 1);
+      QCOMPARE(rangeProblems.first().kind, IbuMethods::RangeProblem::Kind::NotModelled);
+      QCOMPARE(rangeProblems.first().formula, Ibu::Formula::Burch);
+      QVERIFY(fuzzyComp(rangeProblems.first().value, 3.3, 0.0001));
+
+      // Mosher gives no bitterness for dry hops, so there is nothing to warn about
+      IbuMethods::formula = Ibu::Formula::Mosher;
+      recipe->recalcAll();
+      QCOMPARE(recipe->IBU(), 0.0);
+      QVERIFY(recipe->ibuRangeWarning().isEmpty());
+   }
+
+   boilSteps[1]->setEndAcidity_pH(5.4);
+   IbuMethods::formula = Ibu::Formula::Burch;
+   recipe->recalcAll();
+   QVERIFY(recipe->ibuRangeWarning().isEmpty());
    return;
 }
 

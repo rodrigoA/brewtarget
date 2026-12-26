@@ -248,9 +248,6 @@ namespace IbuMethods {
     */
    bool modelsPostBoilIsomerization(Ibu::Formula const ibuFormula);
 
-   /** \return Whether the formula estimates bitterness from fermentation and packaging hops. */
-   bool modelsDryHopBitterness(Ibu::Formula const ibuFormula);
-
    /**
     * \return \c true if \c ibuFormula uses the Garetz hopping rate factor, in which case the caller needs to supply
     *         \c IbuCalculationParms::hoppingRateFactor -- see \c garetzHoppingRateFactor.
@@ -265,8 +262,7 @@ namespace IbuMethods {
 
    /**
     * \return \c true if \c ibuFormula gives IBUs for dry hops (ie hops added at the fermentation or packaging stage).
-    *         (Currently no formula does, but see https://github.com/Brewtarget/brewtarget/issues/1213.)
-    */
+    **/
    bool modelsDryHopBitterness(Ibu::Formula const ibuFormula);
 
    /**
