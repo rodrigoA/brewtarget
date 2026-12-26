@@ -81,6 +81,24 @@ namespace DisplayInfo {
 
 }
 
+/**
+ * \brief Functions we can put in \c TypeInfo::inputSanitiser to correct common input errors, when it is safe to infer
+ *        what the user meant.  These are for fields holding a \c NonPhysicalQuantity.  The equivalent for a
+ *        \c PhysicalQuantity is \c Measurement::Unit::Sanitiser.
+ */
+namespace InputSanitiser {
+   /**
+    * \brief For use with those percentages, such as yield and efficiency, that are never less than 1% in practice (except
+    *        when they are 0).  We can assume that, eg, 0.75 means 75%.
+    *
+    *        NB: We don't assume that 1 means 100%, because there are a few things for which 1% is correct.  Eg, that is
+    *        the yield of rhubarb in our default content.
+    */
+   inline double fractionToPercentage(double const val) {
+      return (val > 0.0 && val < 1.0) ? val * 100.0 : val;
+   }
+}
+
 class TypeLookup;
 
 /**
@@ -310,6 +328,21 @@ struct TypeInfo {
    Measurement::Unit const * unit;
 
    /**
+    * \brief For some properties that hold a \c NonPhysicalQuantity, this is a function that corrects common input
+    *        errors.  Otherwise it is \c nullptr.  Usually you want to call \c sanitiseInput rather than access this
+    *        directly.
+    */
+   using InputSanitiserFunction = double (*)(double const);
+   InputSanitiserFunction inputSanitiser;
+
+   /**
+    * \brief Apply \c inputSanitiser, if there is one, to a number that the user typed
+    */
+   double sanitiseInput(double const val) const {
+      return this->inputSanitiser ? this->inputSanitiser(val) : val;
+   }
+
+   /**
     * \brief Factory functions to construct a \c TypeInfo for a given type.
     *
     *        Note that if \c T is \c std::optional<U> then U can be extracted by \c typename \c T::value_type.
@@ -320,7 +353,8 @@ struct TypeInfo {
                                                         Access const access = Access::ReadWrite,
                                                         std::optional<QuantityFieldType> const fieldType = std::nullopt,
                                                         DisplayAs const displayAs = std::nullopt,
-                                                        Measurement::Unit const * unit = nullptr) {
+                                                        Measurement::Unit const * unit = nullptr,
+                                                        InputSanitiserFunction const inputSanitiser = nullptr) {
       return TypeInfo{indexOf<T>(),
                       makeClassification<T>(),
                       makePointerType<T>(),
@@ -331,7 +365,8 @@ struct TypeInfo {
                       propertyName,
                       access,
                       displayAs,
-                      unit};
+                      unit,
+                      inputSanitiser};
    }
 
    template<typename T> const static TypeInfo construct(BtStringConst const & propertyName,
@@ -339,7 +374,8 @@ struct TypeInfo {
                                                         TypeLookup const * typeLookup,
                                                         std::optional<QuantityFieldType> const fieldType,
                                                         DisplayAs const displayAs = std::nullopt,
-                                                        Measurement::Unit const * unit = nullptr) {
+                                                        Measurement::Unit const * unit = nullptr,
+                                                        InputSanitiserFunction const inputSanitiser = nullptr) {
       return TypeInfo{indexOf<T>(),
                       makeClassification<T>(),
                       makePointerType<T>(),
@@ -350,7 +386,8 @@ struct TypeInfo {
                       propertyName,
                       Access::ReadWrite,
                       displayAs,
-                      unit};
+                      unit,
+                      inputSanitiser};
    }
 };
 

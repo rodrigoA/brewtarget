@@ -1,5 +1,5 @@
 /*╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
- * utils/ImportRecordCount.cpp is part of Brewtarget, and is copyright the following authors 2020-2022:
+ * utils/ImportRecordCount.cpp is part of Brewtarget, and is copyright the following authors 2020-2026:
  *   • Matt Young <mfsy@yahoo.com>
  *
  * Brewtarget is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
@@ -15,7 +15,9 @@
  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌*/
 #include "utils/ImportRecordCount.h"
 
-ImportRecordCount::ImportRecordCount() : skips{}, oks{} {
+#include "Localization.h"
+
+ImportRecordCount::ImportRecordCount() : skips{}, oks{}, warnings{} {
    return;
 }
 
@@ -32,6 +34,14 @@ void ImportRecordCount::processedOk(QString recordName) {
    // function
    this->oks.insert(recordName,
                     this->oks.contains(recordName) ? (this->oks.value(recordName) + 1) : 1);
+   return;
+}
+
+void ImportRecordCount::changedOnImport(QString const & warning, QString const & item, ListStyle const listStyle) {
+   // QMap::operator[] inserts a default-constructed value if there isn't already an entry for this warning
+   WarningDetails & warningDetails = this->warnings[warning];
+   warningDetails.items.append(item);
+   warningDetails.listStyle = listStyle;
    return;
 }
 
@@ -56,7 +66,7 @@ bool ImportRecordCount::writeToUserMessage(QTextStream & userMessage) {
          }
          // NB key will typically be class name, so force lower case in the output to get "3 hop records" rather than
          // "3 Hop records" etc.
-         userMessage << ii.value() << " " << ii.key().toLower();
+         userMessage << ii.value() << " " << Localization::nameForMidSentence(ii.key());
          totalRecordsRead += ii.value();
       }
       userMessage << (1 == totalRecordsRead ? tr(" record") : tr(" records"));
@@ -78,11 +88,33 @@ bool ImportRecordCount::writeToUserMessage(QTextStream & userMessage) {
          }
          // NB key will typically be class name, so force lower case in the output to get "3 hop records" rather than
          // "3 Hop records" etc.
-         userMessage << ii.value() << " " << ii.key().toLower();
+         userMessage << ii.value() << " " << Localization::nameForMidSentence(ii.key());
          totalRecordsSkipped += ii.value();
       }
       userMessage <<
          (1 == totalRecordsSkipped ? tr(" record") : tr(" records")) << " already in database";
+   }
+
+   if (this->oks.isEmpty()) {
+      return true;
+   }
+
+   //
+   // If there are a lot of things with the same warning, we don't want the message box to end up bigger than the
+   // screen, so we only show the first few.  The log file will have the rest.
+   //
+   static constexpr int maxItemsToShow = 10;
+   for (auto ii = this->warnings.constBegin(); ii != this->warnings.constEnd(); ++ii) {
+      QStringList const & items = ii.value().items;
+      bool const useBullets = ii.value().listStyle == ListStyle::Bullets;
+      userMessage <<
+         "\n\n⚠ " << ii.key() << (useBullets ? ":\n• " : ": ") <<
+         items.mid(0, maxItemsToShow).join(useBullets ? "\n• " : ", ");
+      if (items.size() > maxItemsToShow) {
+         userMessage <<
+            (useBullets ? "\n• " : " ") <<
+            tr("and %n more (see log file)", "", static_cast<int>(items.size()) - maxItemsToShow);
+      }
    }
 
    return true;

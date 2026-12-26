@@ -53,7 +53,7 @@ TypeLookup const RecipeAdditionYeast::typeLookup {
    "RecipeAdditionYeast",
    {
       PROPERTY_TYPE_LOOKUP_NO_MV(RecipeAdditionYeast, yeast            , yeast              ),
-      PROPERTY_TYPE_LOOKUP_ENTRY(RecipeAdditionYeast, attenuation_pct  , m_attenuation_pct  , NonPhysicalQuantity::Percentage    ),
+      PROPERTY_TYPE_LOOKUP_ENTRY(RecipeAdditionYeast, attenuation_pct  , m_attenuation_pct  , NonPhysicalQuantity::Percentage, std::nullopt, nullptr, InputSanitiser::fractionToPercentage),
       PROPERTY_TYPE_LOOKUP_ENTRY(RecipeAdditionYeast, timesCultured    , m_timesCultured    , NonPhysicalQuantity::OrdinalNumeral),
       PROPERTY_TYPE_LOOKUP_ENTRY(RecipeAdditionYeast, cellCountBillions, m_cellCountBillions, NonPhysicalQuantity::Dimensionless ),
       PROPERTY_TYPE_LOOKUP_NO_MV(RecipeAdditionYeast, addToSecondary   , addToSecondary     , BOOL_INFO_NO_YES                   ),
@@ -80,6 +80,13 @@ RecipeAdditionYeast::RecipeAdditionYeast(QString name, int const recipeId, int c
    m_attenuation_pct  {std::nullopt},
    m_timesCultured    {std::nullopt},
    m_cellCountBillions{std::nullopt} {
+
+   //
+   // RecipeAddition constructor will have set default stage to RecipeAddition::Stage::Mash, but, per comment below, for
+   // yeast additions, it makes more sense to default it to RecipeAddition::Stage::Fermentation.  This matters because
+   // yeast added in the mash is taken to be a souring culture -- see Recipe::fermentingYeastAdditions.
+   //
+   this->m_stage = RecipeAddition::Stage::Fermentation;
 
    CONSTRUCTOR_END
    return;

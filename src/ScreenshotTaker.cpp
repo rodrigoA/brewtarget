@@ -37,6 +37,9 @@
 #include "OptionDialog.h"
 #include "StockWindow.h"
 #include "PersistentSettings.h"
+#include "database/Database.h"
+#include "database/DatabaseSchemaHelper.h"
+#include "database/DefaultContentLoader.h"
 #include "database/ObjectStoreWrapper.h"
 #include "editors/EquipmentEditor.h"
 #include "editors/FermentableEditor.h"
@@ -473,7 +476,7 @@ namespace {
          }
 
          //
-         // Chapter 5: ingredient editors.  For the fermentable, we show the Extras tab, as that's where the yield is.
+         // Chapter 5: ingredient editors.  We show the first tab of each, as it has the most important fields.
          // We haven't changed anything, so we just hide each editor afterwards, as for the equipment editor above.
          //
          {
@@ -481,7 +484,7 @@ namespace {
             editor.setEditItem(paleMalt);
             editor.resize(ingredientEditorSize);
             editor.show();
-            editor.tabWidget_editor->setCurrentWidget(editor.tab_extras);
+            editor.tabWidget_editor->setCurrentWidget(editor.tab_main);
             settle();
             if (!this->shoot(editor, "fermentableEditor.png")) { return false; }
             editor.hide();
@@ -526,6 +529,21 @@ bool ScreenshotTaker::takeAll(MainWindow & mainWindow, QString const & directory
       qCritical().noquote() <<
          Q_FUNC_INFO << "Requested language" << requestedLanguage << "but the program is running in" <<
          Localization::getCurrentLanguage() << "(is there a translation for" << requestedLanguage << "?)";
+      return false;
+   }
+
+   //
+   // Similarly, check that all the default content was read in.  If not, we would normally have shown an error message
+   // by now (see Database::checkForNewDefaultData), but, as there's no-one to show it to, it's only in the log.  Even
+   // if we could still take the screenshots, we want to know about the problem, not least because we also run this as a
+   // test.
+   //
+   int const loadedContentVersion =
+      DatabaseSchemaHelper::getDefaultContentVersionFromDb(Database::instance().sqlDatabase());
+   if (loadedContentVersion != DefaultContentLoader::availableContentVersion) {
+      qCritical().noquote() <<
+         Q_FUNC_INFO << "Default content was not (all) read in -- see errors above.  (DB has version" <<
+         loadedContentVersion << "but expected version" << DefaultContentLoader::availableContentVersion << ")";
       return false;
    }
 

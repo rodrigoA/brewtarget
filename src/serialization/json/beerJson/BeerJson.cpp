@@ -44,6 +44,7 @@
 #include "model/RecipeAdditionHop.h"
 #include "model/RecipeAdditionMisc.h"
 #include "model/RecipeAdditionYeast.h"
+#include "model/RecipeUtils.h"
 #include "model/Style.h"
 #include "model/Water.h"
 #include "model/Yeast.h"
@@ -1313,6 +1314,29 @@ namespace {
    }
 
    //
+   // Fixes we make to the model before we write it out, for things that are valid in our model but not in BeerJSON (see
+   // DotBeer.cpp for the dotBeer equivalent).  Default does nothing.
+   //
+   template<class NE> void prepareForExport([[maybe_unused]] NE & ne) {
+      return;
+   }
+
+   // In BeerJSON, a mash or fermentation must have at least one step.  (There is no such rule for a boil.)
+   template<> void prepareForExport(Mash         & mash        ) { ImportExport::ensureHasSteps(mash        ); return; }
+   template<> void prepareForExport(Fermentation & fermentation) { ImportExport::ensureHasSteps(fermentation); return; }
+
+   // Unlike in dotBeer, a BeerJSON recipe contains its mash and fermentation, rather than referring to them
+   template<> void prepareForExport(Recipe & recipe) {
+      if (auto mash = recipe.mash(); mash) {
+         ImportExport::ensureHasSteps(*mash);
+      }
+      if (auto fermentation = recipe.fermentation(); fermentation) {
+         ImportExport::ensureHasSteps(*fermentation);
+      }
+      return;
+   }
+
+   //
    // Post-processing of the generated JSON for top-level records, for things that are required in BeerJSON but which
    // we can't easily express in the JsonRecordDefinition (see DotBeer.cpp for the dotBeer equivalent).  Default does
    // nothing.
@@ -1323,10 +1347,10 @@ namespace {
 
    //
    // A BeerJSON fermentable must have a yield object, with at least one of fine_grind, coarse_grind,
-   // fine_coarse_difference and potential.  All of these are optional for us, and, eg, a fermentable with a yield of 0
-   // (such as rice hulls) read in from BeerXML will have none of them set (because we treat BeerXML YIELD of 0 as "not
-   // set").  So, if there is no yield, we write a fine grind yield of 0, which is what
-   // Fermentable::effectiveFineGrindYield_pct and the calculations assume anyway.
+   // fine_coarse_difference and potential.  Our own rule is slightly stricter (see Fermentable::hasYield), so we
+   // shouldn't have any fermentables without a yield.  But this is a safety net to ensure that, if we do, we still
+   // write a valid file.  If there is no yield, we write a fine grind yield of 0, which is what the calculations assume
+   // anyway.
    //
    template<> void tidyJson<Fermentable>(boost::json::array & outputArray) {
       for (auto & fermentableValue : outputArray) {
@@ -1364,7 +1388,10 @@ namespace {
 
 
 bool BeerJson::import(QString const & targetFolderPath, QString const & filename, QTextStream & userMessage) {
-   return ImportExport::runImport([&]() { return validateAndLoad(targetFolderPath, filename, userMessage); });
+   return ImportExport::runImport(
+      [&](QTextStream & loadMessage) { return validateAndLoad(targetFolderPath, filename, loadMessage); },
+      userMessage
+   );
 }
 
 namespace BeerJson {
@@ -1417,6 +1444,10 @@ namespace BeerJson {
       if (this->pimpl->m_failed) {
          return;
       }
+
+      // Any corrections we make in prepareForExport should not create new versions of Recipes
+      RecipeUtils::SuspendRecipeVersioning suspendRecipeVersioning;
+
       QList< std::shared_ptr<NamedEntity> > objectsToWrite;
       objectsToWrite.reserve(nes.size());
       for (NE const * ne : nes) {
@@ -1425,9 +1456,9 @@ namespace BeerJson {
          // cast away.  Or we'd have to write const and non-const versions of all the functions we're calling, which
          // is strictly correct but a bit overkill here.
          //
-         objectsToWrite.append(
-            std::static_pointer_cast<NamedEntity>(ObjectStoreWrapper::getSharedFromRaw(const_cast<NE *>(ne)))
-         );
+         std::shared_ptr<NE> neToWrite = ObjectStoreWrapper::getSharedFromRaw(const_cast<NE *>(ne));
+         prepareForExport(*neToWrite);
+         objectsToWrite.append(std::static_pointer_cast<NamedEntity>(neToWrite));
       }
       boost::json::array outputArray;
       // BeerJSON doesn't support folder paths, so we just hard-code the first argument here, as it won't be used
